@@ -21,6 +21,7 @@ const lark_logger_1 = require("./src/core/lark-logger.js");
 const security_check_1 = require("./src/core/security-check.js");
 const tool_use_trace_store_1 = require("./src/card/tool-use-trace-store.js");
 const reasoning_utils_1 = require("./src/card/reasoning-utils.js");
+const streaming_card_controller_1 = require("./src/card/streaming-card-controller.js");
 const log = (0, lark_logger_1.larkLogger)('plugin');
 // ---------------------------------------------------------------------------
 // Re-exports for external consumers
@@ -124,6 +125,12 @@ const plugin = {
                     toolCallId: event?.toolCallId ?? ctx?.toolCallId,
                     runId: event?.runId ?? ctx?.runId,
                 });
+                if (toolName === 'message' && event?.params?.action === 'send') {
+                    // Post this turn's streaming card first, so the card does
+                    // not land between the chunks (or text and media) of the
+                    // send. Bounded (5s) and never throws.
+                    return (0, streaming_card_controller_1.ensureStreamingCardForSession)(ctx?.sessionKey).then(() => undefined);
+                }
                 if (!toolName.startsWith('feishu_'))
                     return;
                 const paramsPreview = (0, reasoning_utils_1.sanitizeParamsForLog)(event?.params);

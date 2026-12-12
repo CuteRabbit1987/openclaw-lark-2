@@ -14,6 +14,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.StreamingCardController = void 0;
 exports.prepareTerminalCardContent = prepareTerminalCardContent;
+exports.ensureStreamingCardForSession = ensureStreamingCardForSession;
 const promises_1 = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -35,6 +36,41 @@ const tool_use_trace_store_1 = require("./tool-use-trace-store.js");
 const reply_dispatcher_types_1 = require("./reply-dispatcher-types.js");
 const unavailable_guard_1 = require("./unavailable-guard.js");
 const log = (0, lark_logger_1.larkLogger)('card/streaming');
+/**
+ * sessionKey -> the controller of the turn currently streaming a card there.
+ * Lets a message-tool send wait until this turn's card is posted, so the
+ * card does not land between the chunks of that send.
+ */
+const activeControllers = new Map();
+/** Upper bound for waiting on card creation before a message-tool send. */
+const ENSURE_CARD_TIMEOUT_MS = 5_000;
+/**
+ * Make sure the streaming card of the turn running in `sessionKey` has been
+ * posted before the caller sends its own messages. Resolves quietly when no
+ * streaming card is active, when creation fails, or after
+ * ENSURE_CARD_TIMEOUT_MS. Never throws (called from before_tool_call, which
+ * blocks the tool on errors).
+ */
+async function ensureStreamingCardForSession(sessionKey) {
+    try {
+        const controller = sessionKey ? activeControllers.get(sessionKey) : undefined;
+        if (!controller || controller.activityOnly || controller.isTerminalPhase || controller.cardMessageId)
+            return;
+        let timer;
+        const timeout = new Promise((resolve) => {
+            timer = setTimeout(resolve, ENSURE_CARD_TIMEOUT_MS);
+        });
+        try {
+            await Promise.race([controller.ensureCardCreated().catch(() => undefined), timeout]);
+        }
+        finally {
+            clearTimeout(timer);
+        }
+    }
+    catch (err) {
+        log.debug('ensureStreamingCardForSession failed', { error: String(err) });
+    }
+}
 // ---------------------------------------------------------------------------
 // StreamingCardController
 // ---------------------------------------------------------------------------
@@ -174,6 +210,9 @@ class StreamingCardController {
             },
         });
         this.flush = new flush_controller_1.FlushController(() => this.performFlush());
+        if (deps.sessionKey && !deps.activityOnly) {
+            activeControllers.set(deps.sessionKey, this);
+        }
         if (deps.toolUseDisplay?.showToolUse) {
             // after_tool_call fires for every tool (core only reports starts),
             // so listen to the trace store to redraw the panel on completion too.
@@ -1042,6 +1081,9 @@ class StreamingCardController {
     // ---- Tool-use panel refresh ----
     /** Stop listening for step changes and drop any pending redraw. */
     releaseToolUsePanel() {
+        if (this.deps.sessionKey && activeControllers.get(this.deps.sessionKey) === this) {
+            activeControllers.delete(this.deps.sessionKey);
+        }
         if (this.toolUsePanel.timer) {
             clearTimeout(this.toolUsePanel.timer);
             this.toolUsePanel.timer = null;
