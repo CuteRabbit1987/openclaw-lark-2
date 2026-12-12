@@ -143,6 +143,11 @@ const plugin = {
         api.on('after_tool_call', (event, ctx) => {
             try {
                 const toolName = event?.toolName ?? '';
+                if (toolName === 'message' && event?.params?.action === 'send' && !event?.error) {
+                    // Sent below this turn's streaming card: at turn end the card
+                    // moves its answer to the bottom (see noteMessageToolSend).
+                    (0, streaming_card_controller_1.noteMessageToolSend)(ctx?.sessionKey, event?.result);
+                }
                 (0, tool_use_trace_store_1.recordToolUseEnd)({
                     sessionKey: ctx?.sessionKey,
                     toolName,

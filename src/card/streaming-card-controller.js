@@ -15,6 +15,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.StreamingCardController = void 0;
 exports.prepareTerminalCardContent = prepareTerminalCardContent;
 exports.ensureStreamingCardForSession = ensureStreamingCardForSession;
+exports.noteMessageToolSend = noteMessageToolSend;
+exports.ANSWER_MOVED_NOTICE = void 0;
 const promises_1 = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -33,6 +35,7 @@ const image_resolver_1 = require("./image-resolver.js");
 const markdown_style_1 = require("./markdown-style.js");
 const tool_use_display_1 = require("./tool-use-display.js");
 const tool_use_trace_store_1 = require("./tool-use-trace-store.js");
+const message_format_1 = require("../messaging/outbound/message-format.js");
 const reply_dispatcher_types_1 = require("./reply-dispatcher-types.js");
 const unavailable_guard_1 = require("./unavailable-guard.js");
 const log = (0, lark_logger_1.larkLogger)('card/streaming');
@@ -42,6 +45,41 @@ const log = (0, lark_logger_1.larkLogger)('card/streaming');
  * card does not land between the chunks of that send.
  */
 const activeControllers = new Map();
+/** Text left in the streaming card when its answer is moved below a message-tool send. */
+exports.ANSWER_MOVED_NOTICE = '本轮回复已完成。';
+/**
+ * Record that the message tool delivered into the chat of the turn running
+ * in `sessionKey`. At turn end that controller posts its answer as a new
+ * card at the bottom, after the sent messages. Never throws.
+ */
+function noteMessageToolSend(sessionKey, result) {
+    try {
+        const controller = sessionKey ? activeControllers.get(sessionKey) : undefined;
+        if (!controller || controller.activityOnly || controller.isTerminalPhase)
+            return;
+        const details = result?.details ?? parseToolResultText(result);
+        if (!details || details.ok !== true || !details.messageId)
+            return;
+        // Only sends into this turn's own chat push the card upward.
+        if (details.chatId && details.chatId !== controller.deps.chatId)
+            return;
+        controller.messageToolSentInChat = true;
+    }
+    catch (err) {
+        log.debug('noteMessageToolSend failed', { error: String(err) });
+    }
+}
+function parseToolResultText(result) {
+    const text = result?.content?.find?.((c) => c?.type === 'text')?.text;
+    if (typeof text !== 'string')
+        return undefined;
+    try {
+        return JSON.parse(text);
+    }
+    catch {
+        return undefined;
+    }
+}
 /** Upper bound for waiting on card creation before a message-tool send. */
 const ENSURE_CARD_TIMEOUT_MS = 5_000;
 /**
@@ -102,6 +140,8 @@ class StreamingCardController {
         elapsedMs: 0,
         isActive: false,
     };
+    /** The message tool sent into this chat during the turn (see noteMessageToolSend). */
+    messageToolSentInChat = false;
     // ---- Tool-use panel refresh ----
     toolUsePanel = {
         /** A step changed since the panel was last drawn. */
@@ -653,10 +693,18 @@ class StreamingCardController {
                     reasoningText: this.reasoning.accumulatedReasoningText || undefined,
                 }, this.imageResolver);
                 const footerMetrics = this.needsFooterMetrics() ? await this.getFooterSessionMetrics() : undefined;
+                // The message tool posted into this chat after the card: move the
+                // answer to new card(s) at the bottom and leave the panel and
+                // footer here. Only when the answer card(s) were sent does this
+                // card drop its answer, so a failure never loses the reply.
+                const hasAnswer = !isNoReplyLeak && Boolean(this.text.completedText.trim() || this.text.accumulatedText.trim());
+                const answerMoved = this.messageToolSentInChat && hasAnswer
+                    ? await this.sendAnswerBelow(terminalContent.text)
+                    : false;
                 // Build within Feishu's hard limits (200 elements / 30KB) instead
                 // of sending an oversized card that the API rejects outright.
-                const { card: completeCard, truncatedText } = (0, builder_1.buildBoundedCompleteCard)({
-                    text: terminalContent.text,
+                const { card: completeCard, truncatedText: cardTruncated } = (0, builder_1.buildBoundedCompleteCard)({
+                    text: answerMoved ? exports.ANSWER_MOVED_NOTICE : terminalContent.text,
                     reasoningText: terminalContent.reasoningText,
                     reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
                     toolUseSteps: idleToolUseDisplay?.steps,
@@ -690,10 +738,12 @@ class StreamingCardController {
                         accountId: this.deps.accountId,
                     });
                 }
+                const truncatedText = answerMoved ? false : cardTruncated;
                 log.info('reply completed, card finalized', {
                     elapsedMs: this.elapsed(),
                     isCardKit: !!idleEffectiveCardId,
                     truncatedText,
+                    answerMoved,
                 });
                 if (truncatedText) {
                     // The card had to shorten the visible answer — deliver the
@@ -712,6 +762,63 @@ class StreamingCardController {
             this.releaseToolUsePanel();
             (0, tool_use_trace_store_1.clearToolUseTraceRun)(this.deps.sessionKey);
         }
+    }
+    /**
+     * Post the answer as Markdown card(s) at the bottom of the chat (used when
+     * the message tool sent messages below this streaming card). Splits like
+     * other plugin-sent cards (28 KB / 3 tables); a chunk that cannot be a
+     * card goes out as a post. Returns true when every chunk was sent;
+     * false (nothing more is sent) when the first chunk fails, so the caller
+     * keeps the answer in this card instead.
+     */
+    async sendAnswerBelow(text) {
+        const body = (text ?? '').trim();
+        if (!body || body === reply_runtime_1.SILENT_REPLY_TOKEN)
+            return false;
+        const chunks = (0, message_format_1.splitTextForCards)(body);
+        let sentAny = false;
+        for (const chunk of chunks) {
+            try {
+                if (chunk.fitsCard) {
+                    await (0, send_1.sendCardFeishu)({
+                        cfg: this.deps.cfg,
+                        to: this.deps.chatId,
+                        card: (0, message_format_1.buildTextCard)(chunk.text),
+                        accountId: this.deps.accountId,
+                        replyInThread: this.deps.replyInThread,
+                        replyToMessageId: this.deps.replyInThread ? this.deps.replyToMessageId : undefined,
+                    });
+                }
+                else {
+                    await (0, send_1.sendMessageFeishu)({
+                        cfg: this.deps.cfg,
+                        to: this.deps.chatId,
+                        text: chunk.text,
+                        accountId: this.deps.accountId,
+                        replyInThread: this.deps.replyInThread,
+                        replyToMessageId: this.deps.replyInThread ? this.deps.replyToMessageId : undefined,
+                    });
+                }
+                sentAny = true;
+            }
+            catch (err) {
+                log.warn('sendAnswerBelow: chunk send failed', { error: String(err), sentAny });
+                if (!sentAny)
+                    return false;
+                // Later chunk failed: resend the remainder as one post so the
+                // answer stays complete below the sent messages.
+                const rest = chunks.slice(chunks.indexOf(chunk)).map((c) => c.text).join('\n\n');
+                try {
+                    await this.deliverTerminalFallback(rest, 'answer-below-partial');
+                }
+                catch {
+                    // deliverTerminalFallback logs its own failure
+                }
+                return true;
+            }
+        }
+        log.info('answer moved below message-tool sends', { chunks: chunks.length });
+        return true;
     }
     /**
      * Last-resort delivery of the reply as a plain-text message.
