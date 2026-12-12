@@ -206,7 +206,7 @@ flowchart LR
 
 ## Quick start
 
-Requirements: OpenClaw ≥ 2026.8.1 (verified on 2026.11.2 / 2026.11.3), `lark-cli` (`npm i -g @larksuite/cli`), exec enabled for the agent.
+Requirements: OpenClaw ≥ 2026.8.1, `lark-cli` (`npm i -g @larksuite/cli`), exec enabled for the agent.
 
 ```bash
 openclaw plugins install clawhub:@mirr0ch1/openclaw-lark-2 --accept-capabilities
@@ -291,17 +291,19 @@ The `feishu-cli` skill carries the routing table; details come from `lark-cli <d
 ## Changelog
 
 <details open>
-<summary><b>2026.11.1</b> · 2026-11-15 · OpenClaw 2026.11 support: plugin-SDK surface guard, test harness fix</summary>
+<summary><b>Fork fixes</b> · 2026-12-09 · Fix /new, reply cleanup, and control-command queueing on OpenClaw 2026.12.4</summary>
 
-**Compatibility**
-
-- **New plugin-SDK surface guard**: `scripts/sdk-surface-check.js` + `scripts/sdk-surface.json` record every `openclaw/plugin-sdk/*` subpath and named export the plugin imports, and `tests/core/sdk-surface.test.ts` verifies them against the host OpenClaw. When core removes or renames a subpath, `npm test` now fails instead of the operator hitting `ERR_PACKAGE_PATH_NOT_EXPORTED` at load. Refresh the manifest with `node scripts/sdk-surface-check.js --write` after changing imports; `OPENCLAW_PACKAGE_DIR` points the check at another OpenClaw install.
-- **`openclaw.build.openclawVersion`** is now `2026.11.2` (the release this was verified on; the peer range stays `>=2026.8.1`).
-- Verified on OpenClaw **2026.11.2 / 2026.11.3**: plugin load, channel status, tool registration, and the full test suite.
+The plugin version remains `2026.10.15`; these fixes are delivered through Fork commits.
 
 **Fixes**
 
-- **Test harness**: `tests/card/tool-use-config.test.ts` failed wholesale on 2026.11 because core now requires a prepared runtime config snapshot (`Runtime config is not prepared`). Seeding now captures it first, restoring all 550 tests.
+- **Command identity**: detect text commands before building the core inbound context and pass `CommandSource: "text"`, allowing core to apply its `activeRunSafe` rules while preserving the original authorization result.
+- **Reply cleanup**: wrap normal replies and permission notifications in the host's reply lifecycle so post-delivery cleanup runs on both success and failure. This addresses retained lifecycle ownership after a reply is sent, which can cause a subsequent `/new` to time out while draining. Retain fallback paths for hosts without the newer APIs.
+- **Separate queues**: ordinary messages, system commands, and stop messages use independent queues. `/new` and `/reset` no longer wait behind ordinary long-running tasks, and `/stop` is not blocked by the command queue. Preserve account, chat, and topic isolation, deduplication, and existing authorization checks; ordinary messages retain their original ordering.
+
+**Validation**: 41 targeted checks passed, covering command metadata, successful and failed cleanup, and queue isolation and ordering. Isolated probes using actual OpenClaw 2026.12.4 core functions also verified command admission and cleanup receipt release. These results do not represent a full-suite run or runtime acceptance on every host version.
+
+**Commits**: [command source 8b3ddb6](https://github.com/xinnhui/openclaw-lark-2/commit/8b3ddb65a234cf92faed3b8dbf6f6b9662b90b15) · [reply cleanup abdf8fe](https://github.com/xinnhui/openclaw-lark-2/commit/abdf8fe55a3f3f9fa149ae3534ead100696d3726) · [queue isolation cf5891d](https://github.com/xinnhui/openclaw-lark-2/commit/cf5891d6ca2462480e2dbe7cd5c0cc14eb6ece1f)
 
 </details>
 
@@ -632,14 +634,6 @@ npm run test:watch     # watch mode
 ```
 
 The plugin is CommonJS source (`src/` + `index.js` entry) with no build step — sync to the OpenClaw extensions directory and restart the gateway to apply changes.
-
-After changing any `openclaw/plugin-sdk/*` import, refresh the SDK surface manifest (`tests/core/sdk-surface.test.ts` fails when it goes stale):
-
-```bash
-node scripts/sdk-surface-check.js --write   # regenerate scripts/sdk-surface.json
-node scripts/sdk-surface-check.js           # check against the host OpenClaw
-OPENCLAW_PACKAGE_DIR=/path/to/openclaw node scripts/sdk-surface-check.js  # check another install
-```
 
 ---
 
