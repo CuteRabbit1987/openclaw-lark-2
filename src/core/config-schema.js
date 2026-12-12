@@ -247,7 +247,8 @@ exports.FeishuAccountConfigSchema = zod_1.z.object({
     // keep the legacy per-image sends ("sequential").
     multiImageMode: zod_1.z.enum(['post', 'sequential']).optional(),
     // Format for plugin-sent text (agent message sends, host-pushed text,
-    // command replies): rich-text "post" (default) or a Markdown "card".
+    // command replies): a Markdown "card" (default; direct chats without @ only)
+    // or rich-text "post".
     // Cards are used for direct chats without @-mentions only.
     messageFormat: zod_1.z.enum(['card', 'post']).optional(),
     // Add a `Typing` reaction to doc-comment replies while the agent works.

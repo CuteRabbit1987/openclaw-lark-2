@@ -1,8 +1,8 @@
 /**
  * SPDX-License-Identifier: MIT
  *
- * Message format for plugin-sent text: rich-text `post` (default) or a
- * Markdown card (direct chats without @-mentions only).
+ * Message format for plugin-sent text: a Markdown card (default; direct chats
+ * without @-mentions only) or rich-text `post`.
  */
 import type { ClawdbotConfig } from 'openclaw/plugin-sdk';
 export type MessageFormat = 'card' | 'post';

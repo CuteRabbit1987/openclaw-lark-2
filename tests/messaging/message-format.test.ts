@@ -78,10 +78,12 @@ describe("config and pure helpers", () => {
     expect(FeishuConfigSchema.safeParse({ messageFormat: "html" }).success).toBe(false);
   });
 
-  it("defaults to post and ignores unknown values", () => {
-    expect(fmt.resolveMessageFormat(undefined)).toBe("post");
+  it("defaults to card; only an explicit post keeps rich text", () => {
+    expect(fmt.resolveMessageFormat(undefined)).toBe("card");
+    expect(fmt.resolveMessageFormat({})).toBe("card");
     expect(fmt.resolveMessageFormat({ messageFormat: "card" })).toBe("card");
-    expect(fmt.resolveMessageFormat({ messageFormat: "x" })).toBe("post");
+    expect(fmt.resolveMessageFormat({ messageFormat: "post" })).toBe("post");
+    expect(fmt.resolveMessageFormat({ messageFormat: "x" })).toBe("card");
   });
 
   it("classifies targets by prefix", () => {
@@ -113,8 +115,13 @@ describe("config and pure helpers", () => {
 });
 
 describe("sendTextLark with messageFormat", () => {
-  it("sends a post when messageFormat is unset (default unchanged)", async () => {
+  it("sends a card to a person when messageFormat is unset (default card)", async () => {
     await deliver.sendTextLark({ cfg: cfgWith(), to: "ou_user", text: "你好" });
+    expect(sent.map((s) => s.msgType)).toEqual(["interactive"]);
+  });
+
+  it("sends a post when messageFormat is post", async () => {
+    await deliver.sendTextLark({ cfg: cfgWith({ messageFormat: "post" }), to: "ou_user", text: "你好" });
     expect(sent.map((s) => s.msgType)).toEqual(["post"]);
   });
 
@@ -276,8 +283,13 @@ describe("entry points route through the same decision", () => {
     expect(sent.map((s) => s.msgType)).toEqual(["interactive"]);
   });
 
-  it("host-pushed text stays a post when messageFormat is unset", async () => {
+  it("host-pushed text is a card when messageFormat is unset (default card)", async () => {
     await feishuOutbound.sendText({ cfg: cfgWith(), to: "user:ou_user", text: "定时任务结果" });
+    expect(sent.map((s) => s.msgType)).toEqual(["interactive"]);
+  });
+
+  it("host-pushed text stays a post when messageFormat is post", async () => {
+    await feishuOutbound.sendText({ cfg: cfgWith({ messageFormat: "post" }), to: "user:ou_user", text: "定时任务结果" });
     expect(sent.map((s) => s.msgType)).toEqual(["post"]);
   });
 
@@ -318,8 +330,18 @@ describe("entry points route through the same decision", () => {
       expect(sent.map((s) => s.msgType)).toEqual(["post"]);
     });
 
-    it("keeps a post when messageFormat is unset", async () => {
+    it("replies with a card when messageFormat is unset (default card)", async () => {
       await dispatchSystemCommand(commandContext("p2p", {}), {}, undefined);
+      expect(sent.map((s) => s.msgType)).toEqual(["interactive"]);
+    });
+
+    it("keeps a post when messageFormat is post", async () => {
+      await dispatchSystemCommand(commandContext("p2p", { messageFormat: "post" }), {}, undefined);
+      expect(sent.map((s) => s.msgType)).toEqual(["post"]);
+    });
+
+    it("keeps a post in group chats even by default", async () => {
+      await dispatchSystemCommand(commandContext("group", {}), {}, undefined);
       expect(sent.map((s) => s.msgType)).toEqual(["post"]);
     });
   });

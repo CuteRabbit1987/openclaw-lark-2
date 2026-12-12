@@ -3,12 +3,11 @@
  * SPDX-License-Identifier: MIT
  *
  * Message format for plugin-sent text (agent `message` sends, host-pushed
- * outbound text, system command replies): Feishu rich-text `post` (default)
- * or an interactive Markdown card.
+ * outbound text, system command replies): an interactive Markdown card
+ * (default) or Feishu rich-text `post`.
  *
  * `channels.feishu.messageFormat` (or per account) accepts:
- *   - `"post"` → rich-text post (default, unchanged behaviour)
- *   - `"card"` → Markdown card, for direct chats without @-mentions only.
+ *   - `"card"` → Markdown card (default), for direct chats without @-mentions only.
  *     Group chats and text carrying `<at>` stay `post` so bot-to-bot
  *     mentions keep working (cards have limited @ support).
  */
@@ -41,7 +40,9 @@ const CARD_FALLBACK_CODES = new Set([
 ]);
 /** Resolve the effective format from the merged (account over global) Feishu config. */
 function resolveMessageFormat(feishuCfg) {
-    return feishuCfg?.messageFormat === 'card' ? 'card' : 'post';
+    // Default is `card`; only an explicit `post` keeps rich text. Group chats
+    // and @-mention messages still go out as post (see shouldSendAsCard).
+    return feishuCfg?.messageFormat === 'post' ? 'post' : 'card';
 }
 /** True when the (mention-normalised) text @-mentions anyone. */
 function hasMention(text) {

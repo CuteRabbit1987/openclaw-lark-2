@@ -17,17 +17,17 @@ exports.resolveFooterConfig = resolveFooterConfig;
 /**
  * The default footer configuration.
  *
- * By default all metadata items are hidden — neither status text
- * ("已完成" / "出错" / "已停止") nor elapsed time are shown.
+ * By default every metadata item is shown (status, elapsed time, tokens,
+ * cache, context, model, provider). Set an item to `false` to hide it.
  */
 exports.DEFAULT_FOOTER_CONFIG = {
-    status: false,
-    elapsed: false,
-    tokens: false,
-    cache: false,
-    context: false,
-    model: false,
-    provider: false,
+    status: true,
+    elapsed: true,
+    tokens: true,
+    cache: true,
+    context: true,
+    model: true,
+    provider: true,
 };
 // ---------------------------------------------------------------------------
 // Resolver
