@@ -15,6 +15,7 @@ import { type ToolUseDisplayStep } from './tool-use-display';
  * streaming updates.
  */
 export declare const STREAMING_ELEMENT_ID = "streaming_content";
+export declare const TOOL_USE_PANEL_ELEMENT_ID = "tool_use_panel";
 /**
  * Feishu card JSON 2.0 hard limit: a card may contain at most 200
  * elements/components (error 300305 when exceeded).
@@ -154,6 +155,16 @@ export declare function buildStreamingPreAnswerCard(params: {
     steps?: ToolUseDisplayStep[];
     elapsedMs?: number;
     showToolUse?: boolean;
+    /** Answer text already streamed into the streaming element. */
+    text?: string;
+    /** Panel expanded state; defaults to expanded while steps are shown. */
+    expanded?: boolean;
+}): Record<string, unknown>;
+/** Tool-use panel element for streaming cards (carries TOOL_USE_PANEL_ELEMENT_ID). */
+export declare function buildStreamingToolUsePanelElement(params?: {
+    steps?: ToolUseDisplayStep[];
+    elapsedMs?: number;
+    expanded?: boolean;
 }): Record<string, unknown>;
 export declare function toCardKit2(card: FeishuCard): Record<string, unknown>;
 /** Recursively count every node carrying a `tag` (elements/components). */

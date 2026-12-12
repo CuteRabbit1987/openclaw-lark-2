@@ -42,6 +42,8 @@ export declare function recordToolUseEnd(params: {
     durationMs?: number;
 }): void;
 export declare function getToolUseTraceSteps(sessionKey?: string): ToolUseTraceStep[];
+/** Subscribe to step changes for one session; returns an unsubscribe function. */
+export declare function subscribeToolUseTrace(sessionKey: string | undefined, listener: () => void): () => void;
 export declare function sanitizeTraceValue(value: unknown, depth?: number, context?: {
     source?: 'params' | 'result' | 'generic';
     key?: string;

@@ -37,6 +37,18 @@ export declare function streamCardContent(params: {
     accountId?: string;
 }): Promise<void>;
 /**
+ * Replace a single card element (identified by its `element_id`) using the
+ * CardKit API, leaving the rest of the card untouched.
+ */
+export declare function updateCardKitElement(params: {
+    cfg: ClawdbotConfig;
+    cardId: string;
+    elementId: string;
+    element: Record<string, unknown>;
+    sequence: number;
+    accountId?: string;
+}): Promise<void>;
+/**
  * Fully replace a card using the CardKit API.
  *
  * Used for the final "complete" state update (with action buttons, green

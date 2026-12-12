@@ -66,6 +66,16 @@ class StreamingCardController {
         elapsedMs: 0,
         isActive: false,
     };
+    // ---- Tool-use panel refresh ----
+    toolUsePanel = {
+        /** A step changed since the panel was last drawn. */
+        dirty: false,
+        lastUpdateTime: 0,
+        timer: null,
+        /** Set after Feishu rejects an element-level update; use full-card updates from then on. */
+        elementUpdateUnsupported: false,
+        unsubscribe: null,
+    };
     // ---- Sub-controllers ----
     flush;
     guard;
@@ -164,6 +174,11 @@ class StreamingCardController {
             },
         });
         this.flush = new flush_controller_1.FlushController(() => this.performFlush());
+        if (deps.toolUseDisplay?.showToolUse) {
+            // after_tool_call fires for every tool (core only reports starts),
+            // so listen to the trace store to redraw the panel on completion too.
+            this.toolUsePanel.unsubscribe = (0, tool_use_trace_store_1.subscribeToolUseTrace)(deps.sessionKey, () => this.requestToolUsePanelRefresh());
+        }
         this.imageResolver = new image_resolver_1.ImageResolver({
             cfg: deps.cfg,
             accountId: deps.accountId,
@@ -289,6 +304,7 @@ class StreamingCardController {
         this.createEpoch += 1;
         this.flush.cancelPendingFlush();
         this.flush.complete();
+        this.releaseToolUsePanel();
         this.disposeShutdownHook?.();
         this.disposeShutdownHook = null;
         if (this.phase === 'terminated' || this.phase === 'creation_failed') {
@@ -416,20 +432,7 @@ class StreamingCardController {
             return;
         if (!this.cardKit.cardMessageId)
             return;
-        if (this.activityOnly) {
-            if (this.cardKit.cardKitCardId) {
-                await this.throttledToolUseStatusUpdate();
-            }
-            else {
-                await this.throttledCardUpdate();
-            }
-            return;
-        }
-        if (!this.text.accumulatedText && this.cardKit.cardKitCardId) {
-            await this.throttledToolUseStatusUpdate();
-            return;
-        }
-        await this.throttledCardUpdate();
+        this.requestToolUsePanelRefresh();
     }
     async onToolPayload(_payload) {
         if (!this.shouldProceed('onToolPayload'))
@@ -442,20 +445,7 @@ class StreamingCardController {
             return;
         if (!this.cardKit.cardMessageId)
             return;
-        if (this.activityOnly) {
-            if (this.cardKit.cardKitCardId) {
-                await this.throttledToolUseStatusUpdate();
-            }
-            else {
-                await this.throttledCardUpdate();
-            }
-            return;
-        }
-        if (!this.text.accumulatedText && this.cardKit.cardKitCardId) {
-            await this.throttledToolUseStatusUpdate();
-            return;
-        }
-        await this.throttledCardUpdate();
+        this.requestToolUsePanelRefresh();
     }
     async onPartialReply(payload) {
         if (!this.shouldProceed('onPartialReply'))
@@ -565,6 +555,7 @@ class StreamingCardController {
             await this.deliverTerminalFallback(rawErrorText, 'error-card-failed');
         }
         finally {
+            this.releaseToolUsePanel();
             (0, tool_use_trace_store_1.clearToolUseTraceRun)(this.deps.sessionKey);
         }
     }
@@ -679,6 +670,7 @@ class StreamingCardController {
             await this.deliverTerminalFallback(fallbackText, 'card-update-failed');
         }
         finally {
+            this.releaseToolUsePanel();
             (0, tool_use_trace_store_1.clearToolUseTraceRun)(this.deps.sessionKey);
         }
     }
@@ -746,6 +738,7 @@ class StreamingCardController {
         }
         finally {
             this.transition('completed', 'deleteActivityCard', source);
+            this.releaseToolUsePanel();
             (0, tool_use_trace_store_1.clearToolUseTraceRun)(this.deps.sessionKey);
         }
     }
@@ -806,6 +799,7 @@ class StreamingCardController {
             log.warn('abortCard failed', { error: String(err) });
         }
         finally {
+            this.releaseToolUsePanel();
             (0, tool_use_trace_store_1.clearToolUseTraceRun)(this.deps.sessionKey);
         }
     }
@@ -945,6 +939,16 @@ class StreamingCardController {
             log.debug('performFlush: skipping (CardKit streaming disabled, awaiting final update)');
             return;
         }
+        // Panel updates run inside the flush mutex so they never race the
+        // answer stream for CardKit sequence numbers.
+        if (this.cardKit.cardKitCardId) {
+            await this.flushToolUsePanel();
+        }
+        else {
+            // IM patch path redraws the whole card (panel included) below.
+            this.toolUsePanel.dirty = false;
+            this.toolUsePanel.lastUpdateTime = Date.now();
+        }
         log.debug('flushCardUpdate: enter', {
             seq: this.cardKit.cardKitSequence,
             isCardKit: !!this.cardKit.cardKitCardId,
@@ -1035,38 +1039,132 @@ class StreamingCardController {
         const throttleMs = this.cardKit.cardKitCardId ? reply_dispatcher_types_1.THROTTLE_CONSTANTS.CARDKIT_MS : reply_dispatcher_types_1.THROTTLE_CONSTANTS.PATCH_MS;
         await this.flush.throttledUpdate(throttleMs);
     }
-    // ---- Tool-use status streaming (pre-answer phase) ----
-    lastToolUseStatusUpdateTime = 0;
-    async throttledToolUseStatusUpdate() {
-        if (!this.cardKit.cardKitCardId)
-            return;
-        const now = Date.now();
-        if (now - this.lastToolUseStatusUpdateTime < reply_dispatcher_types_1.THROTTLE_CONSTANTS.REASONING_STATUS_MS)
-            return;
-        this.lastToolUseStatusUpdateTime = now;
-        await this.updateToolUseStatus();
+    // ---- Tool-use panel refresh ----
+    /** Stop listening for step changes and drop any pending redraw. */
+    releaseToolUsePanel() {
+        if (this.toolUsePanel.timer) {
+            clearTimeout(this.toolUsePanel.timer);
+            this.toolUsePanel.timer = null;
+        }
+        this.toolUsePanel.unsubscribe?.();
+        this.toolUsePanel.unsubscribe = null;
     }
-    async updateToolUseStatus() {
-        if (!this.cardKit.cardKitCardId || this.isTerminalPhase)
-            return;
+    /**
+     * Ask for a panel redraw. Synchronous and never throws: it is called
+     * from tool hooks (before_tool_call is fail-closed in OpenClaw).
+     * Redraws are limited to one per REASONING_STATUS_MS; a request inside
+     * that window schedules one trailing redraw instead of being dropped.
+     */
+    requestToolUsePanelRefresh() {
         try {
-            const display = this.computeToolUseDisplay();
-            const card = (0, builder_1.buildStreamingPreAnswerCard)({
-                steps: display?.steps,
-                elapsedMs: this.visibleToolUseElapsedMs,
-                showToolUse: this.shouldDisplayToolUse,
-            });
+            if (this.isTerminalPhase) {
+                this.releaseToolUsePanel();
+                return;
+            }
+            if (!this.shouldDisplayToolUse)
+                return;
+            this.toolUsePanel.dirty = true;
+            if (!this.cardKit.cardMessageId || this.toolUsePanel.timer)
+                return;
+            const wait = this.toolUsePanel.lastUpdateTime + reply_dispatcher_types_1.THROTTLE_CONSTANTS.REASONING_STATUS_MS - Date.now();
+            if (wait <= 0) {
+                this.flush.flush().catch((err) => log.debug('tool-use panel flush failed', { error: String(err) }));
+                return;
+            }
+            this.toolUsePanel.timer = setTimeout(() => {
+                this.toolUsePanel.timer = null;
+                if (this.isTerminalPhase)
+                    return;
+                this.flush.flush().catch((err) => log.debug('tool-use panel flush failed', { error: String(err) }));
+            }, wait);
+        }
+        catch (err) {
+            log.debug('requestToolUsePanelRefresh failed', { error: String(err) });
+        }
+    }
+    /**
+     * Redraw the tool-use panel of a CardKit card. Called from performFlush
+     * (inside the flush mutex).
+     *
+     * - Before any answer text is on the card: full-card update (panel expanded),
+     *   same as before.
+     * - After answer text is visible: update only the panel element (collapsed),
+     *   leaving the streamed answer untouched. If Feishu rejects the element
+     *   update, fall back to a full-card update that carries the visible text.
+     */
+    async flushToolUsePanel() {
+        if (!this.toolUsePanel.dirty || !this.cardKit.cardKitCardId || this.isTerminalPhase)
+            return;
+        if (!this.shouldDisplayToolUse) {
+            this.toolUsePanel.dirty = false;
+            return;
+        }
+        const wait = this.toolUsePanel.lastUpdateTime + reply_dispatcher_types_1.THROTTLE_CONSTANTS.REASONING_STATUS_MS - Date.now();
+        if (wait > 0) {
+            // Too soon (e.g. a text flush ran first); make sure a trailing redraw exists.
+            if (!this.toolUsePanel.timer)
+                this.requestToolUsePanelRefresh();
+            return;
+        }
+        this.toolUsePanel.dirty = false;
+        this.toolUsePanel.lastUpdateTime = Date.now();
+        const cardId = this.cardKit.cardKitCardId;
+        const display = this.computeToolUseDisplay();
+        const elapsedMs = this.visibleToolUseElapsedMs;
+        const visibleText = this.text.lastFlushedText
+            ? (0, markdown_style_1.optimizeMarkdownStyle)(this.text.lastFlushedText)
+            : '';
+        if (visibleText && !this.toolUsePanel.elementUpdateUnsupported) {
+            try {
+                this.cardKit.cardKitSequence += 1;
+                await (0, cardkit_1.updateCardKitElement)({
+                    cfg: this.deps.cfg,
+                    cardId,
+                    elementId: builder_1.TOOL_USE_PANEL_ELEMENT_ID,
+                    element: (0, builder_1.buildStreamingToolUsePanelElement)({
+                        steps: display?.steps,
+                        elapsedMs,
+                        expanded: false,
+                    }),
+                    sequence: this.cardKit.cardKitSequence,
+                    accountId: this.deps.accountId,
+                });
+                return;
+            }
+            catch (err) {
+                if ((0, card_error_1.isCardRateLimitError)(err)) {
+                    log.info('tool-use panel update rate limited (230020), retrying later');
+                    this.requestToolUsePanelRefresh();
+                    return;
+                }
+                log.warn('tool-use panel element update rejected, switching to full-card updates', {
+                    error: String(err),
+                });
+                this.toolUsePanel.elementUpdateUnsupported = true;
+            }
+        }
+        try {
             this.cardKit.cardKitSequence += 1;
             await (0, cardkit_1.updateCardKitCard)({
                 cfg: this.deps.cfg,
-                cardId: this.cardKit.cardKitCardId,
-                card,
+                cardId,
+                card: (0, builder_1.buildStreamingPreAnswerCard)({
+                    steps: display?.steps,
+                    elapsedMs,
+                    showToolUse: true,
+                    text: visibleText,
+                    expanded: visibleText ? false : undefined,
+                }),
                 sequence: this.cardKit.cardKitSequence,
                 accountId: this.deps.accountId,
             });
         }
         catch (err) {
-            log.debug('updateToolUseStatus failed', { error: String(err) });
+            if ((0, card_error_1.isCardRateLimitError)(err)) {
+                this.requestToolUsePanelRefresh();
+                return;
+            }
+            log.debug('tool-use panel card update failed', { error: String(err) });
         }
     }
     // ------------------------------------------------------------------
