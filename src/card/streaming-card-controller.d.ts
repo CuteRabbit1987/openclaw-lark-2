@@ -121,5 +121,10 @@ export declare class StreamingCardController {
  * 终态卡片的正文和 reasoning 都会被飞书按 markdown 渲染，
  * 因此两者都要先做图片替换与表格降级，避免再次撞到 230099/11310。
  */
+/**
+ * Wait (up to 5s) until the streaming card of the turn running in
+ * `sessionKey` is posted. Resolves quietly when none is active. Never throws.
+ */
+export declare function ensureStreamingCardForSession(sessionKey?: string): Promise<void>;
 export declare function prepareTerminalCardContent(content: TerminalCardContentInput, imageResolver: TerminalCardTextImageResolver, tableLimit?: number): TerminalCardContentInput;
 export {};
