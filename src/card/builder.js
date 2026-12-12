@@ -609,9 +609,8 @@ function buildStreamingPreAnswerCard(params) {
  * Build the tool-use panel element for a streaming card, tagged with
  * TOOL_USE_PANEL_ELEMENT_ID so it can be updated on its own.
  *
- * `expanded` defaults to true while steps are shown (pre-answer phase);
- * callers pass false once answer text is visible so the panel does not
- * push the answer down.
+ * The panel is always collapsed by default, during streaming as well; the
+ * user expands it by hand. `expanded` lets a caller override that.
  */
 function buildStreamingToolUsePanelElement(params = {}) {
     const { steps, elapsedMs, expanded } = params;
@@ -642,7 +641,8 @@ function buildStreamingToolUseActivePanel(params) {
     }
     return {
         tag: 'collapsible_panel',
-        expanded: true,
+        // Collapsed while streaming too: the user opens it by hand.
+        expanded: false,
         header: {
             title: {
                 tag: 'plain_text',

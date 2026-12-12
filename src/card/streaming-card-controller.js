@@ -1241,7 +1241,7 @@ class StreamingCardController {
      * Redraw the tool-use panel of a CardKit card. Called from performFlush
      * (inside the flush mutex).
      *
-     * - Before any answer text is on the card: full-card update (panel expanded),
+     * - Before any answer text is on the card: full-card update (panel collapsed),
      *   same as before.
      * - After answer text is visible: update only the panel element (collapsed),
      *   leaving the streamed answer untouched. If Feishu rejects the element

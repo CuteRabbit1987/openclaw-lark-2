@@ -138,7 +138,8 @@ describe("streaming card tool-use panel refresh", () => {
     expect(card).toBeDefined();
     const elements = (card!.args.card as { body: { elements: Record<string, unknown>[] } }).body.elements;
     expect(elements[0].element_id).toBe(builder.TOOL_USE_PANEL_ELEMENT_ID);
-    expect(elements[0].expanded).toBe(true);
+    // Collapsed during streaming too; only a manual click expands it.
+    expect(elements[0].expanded).toBe(false);
     expect(calls.some((c) => c.api === "element")).toBe(false);
   });
 
