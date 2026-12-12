@@ -246,6 +246,10 @@ exports.FeishuAccountConfigSchema = zod_1.z.object({
     // Merge multiple image URLs into one rich-text post ("post", default) or
     // keep the legacy per-image sends ("sequential").
     multiImageMode: zod_1.z.enum(['post', 'sequential']).optional(),
+    // Format for plugin-sent text (agent message sends, host-pushed text,
+    // command replies): rich-text "post" (default) or a Markdown "card".
+    // Cards are used for direct chats without @-mentions only.
+    messageFormat: zod_1.z.enum(['card', 'post']).optional(),
     // Add a `Typing` reaction to doc-comment replies while the agent works.
     typingIndicator: zod_1.z.boolean().optional(),
     toolUseDisplay: zod_1.z

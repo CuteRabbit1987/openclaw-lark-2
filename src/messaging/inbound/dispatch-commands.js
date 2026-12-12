@@ -18,6 +18,8 @@ const presentation_delivery_1 = require("../../card/presentation-delivery.js");
 const tool_use_trace_store_1 = require("../../card/tool-use-trace-store.js");
 const send_1 = require("../outbound/send.js");
 const dispatch_builders_1 = require("./dispatch-builders.js");
+const deliver_1 = require("../outbound/deliver.js");
+const message_format_1 = require("../outbound/message-format.js");
 const log = (0, lark_logger_1.larkLogger)('inbound/dispatch-commands');
 // ---------------------------------------------------------------------------
 // Permission error notification
@@ -134,6 +136,21 @@ async function dispatchSystemCommand(dc, ctxPayload, replyToMessageId) {
                 }
                 if (!text)
                     return;
+                if ((0, message_format_1.resolveMessageFormat)(dc.account.config) === 'card') {
+                    // sendTextLark picks card vs post (direct chat, no @) and
+                    // splits/falls back as needed; the chat type is already known.
+                    await (0, deliver_1.sendTextLark)({
+                        cfg: dc.accountScopedCfg,
+                        to: dc.ctx.chatId,
+                        text,
+                        replyToMessageId: replyToMessageId ?? dc.ctx.messageId,
+                        accountId: dc.account.accountId,
+                        replyInThread: dc.isThread,
+                        chatType: dc.ctx.chatType,
+                    });
+                    delivered = true;
+                    return;
+                }
                 await (0, send_1.sendMessageFeishu)({
                     cfg: dc.accountScopedCfg,
                     to: dc.ctx.chatId,

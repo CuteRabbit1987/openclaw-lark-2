@@ -200,6 +200,10 @@ export declare const FeishuAccountConfigSchema: z.ZodObject<{
         post: "post";
         sequential: "sequential";
     }>>;
+    messageFormat: z.ZodOptional<z.ZodEnum<{
+        card: "card";
+        post: "post";
+    }>>;
     typingIndicator: z.ZodOptional<z.ZodBoolean>;
     toolUseDisplay: z.ZodOptional<z.ZodObject<{
         showFullPaths: z.ZodOptional<z.ZodBoolean>;
@@ -394,6 +398,10 @@ export declare const FeishuConfigSchema: z.ZodObject<{
         post: "post";
         sequential: "sequential";
     }>>;
+    messageFormat: z.ZodOptional<z.ZodEnum<{
+        card: "card";
+        post: "post";
+    }>>;
     typingIndicator: z.ZodOptional<z.ZodBoolean>;
     toolUseDisplay: z.ZodOptional<z.ZodObject<{
         showFullPaths: z.ZodOptional<z.ZodBoolean>;
@@ -586,6 +594,10 @@ export declare const FeishuConfigSchema: z.ZodObject<{
         multiImageMode: z.ZodOptional<z.ZodEnum<{
             post: "post";
             sequential: "sequential";
+        }>>;
+        messageFormat: z.ZodOptional<z.ZodEnum<{
+            card: "card";
+            post: "post";
         }>>;
         typingIndicator: z.ZodOptional<z.ZodBoolean>;
         toolUseDisplay: z.ZodOptional<z.ZodObject<{

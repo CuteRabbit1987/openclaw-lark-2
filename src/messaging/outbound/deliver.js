@@ -21,6 +21,7 @@ const lark_logger_1 = require("../../core/lark-logger.js");
 const sentinel_store_1 = require("../inbound/sentinel-store.js");
 const media_1 = require("./media.js");
 const normalize_mentions_1 = require("./normalize-mentions.js");
+const message_format_1 = require("./message-format.js");
 const ssrf_1 = require("openclaw/plugin-sdk/ssrf-runtime");
 const log = (0, lark_logger_1.larkLogger)('outbound/deliver');
 /** Text used when a media upload fails and no public link can be echoed. */
@@ -244,10 +245,79 @@ async function sendTextLark(params) {
     log.info(`sendTextLark: target=${to}, textLength=${text.length}`);
     const client = lark_client_1.LarkClient.fromCfg(cfg, accountId).sdk;
     const prepared = await prepareTextForLark(cfg, text, to, accountId);
-    const content = buildPostContent(prepared.text);
-    const result = await sendImMessage({ client, to, content, msgType: 'post', replyToMessageId, replyInThread });
+    const asCard = await (0, message_format_1.shouldSendAsCard)({
+        cfg,
+        to,
+        accountId,
+        text: prepared.text,
+        knownChatType: params.chatType,
+    });
+    const result = asCard
+        ? await sendTextAsCards({ client, to, text: prepared.text, replyToMessageId, replyInThread })
+        : await sendImMessage({
+            client,
+            to,
+            content: buildPostContent(prepared.text),
+            msgType: 'post',
+            replyToMessageId,
+            replyInThread,
+        });
     recordSentinelsForChat(prepared.resolvedAccountId, to, threadId, prepared.sentinels);
     return result;
+}
+/**
+ * Send prepared text as one or more Markdown cards (`messageFormat: "card"`).
+ *
+ * Text is split so every card stays under Feishu's 30 KB / table limits.
+ * A chunk that cannot be a card — too large to fit, or rejected by Feishu
+ * for its content — is sent as a rich-text post instead, and the rest
+ * continue as cards, so no text is lost. Other errors (rate limit,
+ * permission, recalled message) propagate unchanged: retrying them as a
+ * post would only duplicate or fail again.
+ *
+ * Returns the first message's ids, matching the single-send contract.
+ */
+async function sendTextAsCards(params) {
+    const { client, to, text, replyToMessageId, replyInThread } = params;
+    const chunks = (0, message_format_1.splitTextForCards)(text);
+    let first;
+    for (const [index, chunk] of chunks.entries()) {
+        const sendPost = () => sendImMessage({
+            client,
+            to,
+            content: buildPostContent(chunk.text),
+            msgType: 'post',
+            replyToMessageId,
+            replyInThread,
+        });
+        let result;
+        if (!chunk.fitsCard) {
+            log.info(`sendTextLark: chunk ${index + 1}/${chunks.length} too large for a card, sending as post`);
+            result = await sendPost();
+        }
+        else {
+            try {
+                result = await sendImMessage({
+                    client,
+                    to,
+                    content: JSON.stringify((0, message_format_1.buildTextCard)(chunk.text)),
+                    msgType: 'interactive',
+                    replyToMessageId,
+                    replyInThread,
+                });
+            }
+            catch (err) {
+                if (err instanceof send_context_1.PlatformMessageNotDispatchedError || !(0, message_format_1.isCardFallbackError)(err)) {
+                    throw err;
+                }
+                log.warn(`sendTextLark: card chunk ${index + 1}/${chunks.length} rejected (${(0, api_error_1.formatLarkError)(err)}), resending as post`);
+                result = await sendPost();
+            }
+        }
+        first ??= result;
+    }
+    log.info(`sendTextLark: sent as ${chunks.length} card chunk(s) to ${to}`);
+    return first ?? { messageId: '', chatId: '' };
 }
 /**
  * Send a Feishu rich-text post embedding several already-uploaded images.
