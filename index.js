@@ -22,6 +22,7 @@ const security_check_1 = require("./src/core/security-check.js");
 const tool_use_trace_store_1 = require("./src/card/tool-use-trace-store.js");
 const reasoning_utils_1 = require("./src/card/reasoning-utils.js");
 const streaming_card_controller_1 = require("./src/card/streaming-card-controller.js");
+const background_tool_notice_1 = require("./src/card/background-tool-notice.js");
 const log = (0, lark_logger_1.larkLogger)('plugin');
 // ---------------------------------------------------------------------------
 // Re-exports for external consumers
@@ -139,6 +140,29 @@ const plugin = {
             catch (err) {
                 log.warn(`before_tool_call hook error (ignored): ${err instanceof Error ? err.message : String(err)}`);
             }
+        });
+        // Internal turns (exec-completion wakes) bypass the reply dispatcher,
+        // so without a streaming card each plain-text tool notice ("Exec",
+        // "Yield") would become its own message. Cancel those; media,
+        // approvals and ordinary turns are untouched. Never throws.
+        api.on('reply_payload_sending', (event, ctx) => {
+            try {
+                let cfg = api.config;
+                try {
+                    cfg = lark_client_1.LarkClient.runtime?.config?.current?.() ?? api.config;
+                }
+                catch {
+                    // runtime not ready: fall back to the registration-time config
+                }
+                if ((0, background_tool_notice_1.shouldHideBackgroundToolNotice)(event, ctx, cfg)) {
+                    log.info(`hid background tool notice session=${event?.sessionKey ?? ctx?.sessionKey ?? '-'} text=${String(event?.payload?.text ?? '').slice(0, 40)}`);
+                    return { cancel: true, reason: 'feishu-background-tool-notice' };
+                }
+            }
+            catch (err) {
+                log.warn(`reply_payload_sending hook error (ignored): ${err instanceof Error ? err.message : String(err)}`);
+            }
+            return undefined;
         });
         api.on('after_tool_call', (event, ctx) => {
             try {

@@ -16,6 +16,7 @@ exports.StreamingCardController = void 0;
 exports.prepareTerminalCardContent = prepareTerminalCardContent;
 exports.ensureStreamingCardForSession = ensureStreamingCardForSession;
 exports.noteMessageToolSend = noteMessageToolSend;
+exports.hasActiveStreamingCard = hasActiveStreamingCard;
 exports.ANSWER_MOVED_NOTICE = void 0;
 const promises_1 = require("node:fs/promises");
 const os = require("node:os");
@@ -45,6 +46,11 @@ const log = (0, lark_logger_1.larkLogger)('card/streaming');
  * card does not land between the chunks of that send.
  */
 const activeControllers = new Map();
+/** True when a (non activity-only) streaming card turn is running in `sessionKey`. */
+function hasActiveStreamingCard(sessionKey) {
+    const controller = sessionKey ? activeControllers.get(sessionKey) : undefined;
+    return Boolean(controller && !controller.activityOnly && !controller.isTerminalPhase);
+}
 /** Text left in the streaming card when its answer is moved below a message-tool send. */
 exports.ANSWER_MOVED_NOTICE = '本轮回复已完成。';
 /**

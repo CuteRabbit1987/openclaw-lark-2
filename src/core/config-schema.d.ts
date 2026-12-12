@@ -204,6 +204,7 @@ export declare const FeishuAccountConfigSchema: z.ZodObject<{
         card: "card";
         post: "post";
     }>>;
+    hideBackgroundToolNotices: z.ZodOptional<z.ZodBoolean>;
     typingIndicator: z.ZodOptional<z.ZodBoolean>;
     toolUseDisplay: z.ZodOptional<z.ZodObject<{
         showFullPaths: z.ZodOptional<z.ZodBoolean>;
@@ -402,6 +403,7 @@ export declare const FeishuConfigSchema: z.ZodObject<{
         card: "card";
         post: "post";
     }>>;
+    hideBackgroundToolNotices: z.ZodOptional<z.ZodBoolean>;
     typingIndicator: z.ZodOptional<z.ZodBoolean>;
     toolUseDisplay: z.ZodOptional<z.ZodObject<{
         showFullPaths: z.ZodOptional<z.ZodBoolean>;

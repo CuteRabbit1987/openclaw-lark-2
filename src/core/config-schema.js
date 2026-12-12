@@ -251,6 +251,9 @@ exports.FeishuAccountConfigSchema = zod_1.z.object({
     // or rich-text "post".
     // Cards are used for direct chats without @-mentions only.
     messageFormat: zod_1.z.enum(['card', 'post']).optional(),
+    // Hide plain-text tool notices ("Exec", "Yield") of turns without a
+    // streaming card, e.g. exec-completion wakes. Default true.
+    hideBackgroundToolNotices: zod_1.z.boolean().optional(),
     // Add a `Typing` reaction to doc-comment replies while the agent works.
     typingIndicator: zod_1.z.boolean().optional(),
     toolUseDisplay: zod_1.z
