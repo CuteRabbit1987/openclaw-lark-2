@@ -25,6 +25,11 @@ export interface SendTextLarkParams {
     threadId?: string;
     /** Optional account identifier for multi-account setups. */
     accountId?: string;
+    /**
+     * Chat type of `to` when already known (e.g. from the inbound event).
+     * Used by `messageFormat: "card"` to skip the chat-info lookup.
+     */
+    chatType?: string;
 }
 /**
  * Send a text message to a Feishu chat or user.

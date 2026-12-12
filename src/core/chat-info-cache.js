@@ -18,6 +18,7 @@ exports.clearChatInfoCache = clearChatInfoCache;
 exports.isThreadCapableGroup = isThreadCapableGroup;
 exports.getChatInfo = getChatInfo;
 exports.getChatTypeFeishu = getChatTypeFeishu;
+exports.rememberChatMode = rememberChatMode;
 const lark_logger_1 = require("./lark-logger.js");
 let _LarkClient = null;
 /** @internal Called by lark-client.ts at module init time. */
@@ -143,6 +144,23 @@ async function getChatInfo(params) {
         log.error(`failed to get chat info for ${chatId}: ${String(err)}`);
         return undefined;
     }
+}
+/**
+ * Record a chat's mode learned from an inbound event (`p2p` / `group` /
+ * `topic_group`), so later outbound sends to that chat skip `im.chat.get`.
+ * Only fills an empty slot; never overwrites data fetched from the API.
+ */
+function rememberChatMode(params) {
+    const { accountId, chatId, chatType } = params;
+    if (!chatId || !chatType)
+        return;
+    const chatMode = chatType === 'p2p' ? 'p2p' : chatType === 'group' ? 'group' : chatType === 'topic_group' ? 'topic' : undefined;
+    if (!chatMode)
+        return;
+    const cache = getChatInfoCache(accountId ?? 'default');
+    if (cache.get(chatId))
+        return;
+    cache.set(chatId, { chatMode });
 }
 // ---------------------------------------------------------------------------
 // getChatTypeFeishu

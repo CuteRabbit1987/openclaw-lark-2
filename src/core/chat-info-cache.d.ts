@@ -64,4 +64,10 @@ export declare function getChatTypeFeishu(params: {
     chatId: string;
     accountId?: string;
 }): Promise<'p2p' | 'group'>;
+/** Record a chat's mode learned from an inbound event (fills an empty cache slot only). */
+export declare function rememberChatMode(params: {
+    accountId?: string;
+    chatId?: string;
+    chatType?: string;
+}): void;
 export {};

@@ -31,6 +31,7 @@ const comment_target_1 = require("../../core/comment-target.js");
 const synthetic_target_1 = require("../../core/synthetic-target.js");
 const targets_1 = require("../../core/targets.js");
 const deliver_1 = require("../outbound/deliver.js");
+const chat_info_cache_1 = require("../../core/chat-info-cache.js");
 const doctor_1 = require("../../commands/doctor.js");
 const auth_1 = require("../../commands/auth.js");
 const index_1 = require("../../commands/index.js");
@@ -283,6 +284,13 @@ async function dispatchNormalMessage(dc, ctxPayload, routing, chatHistories, his
 async function dispatchToAgent(params) {
     // 1. Derive shared context (including route resolution + system event)
     const dc = (0, dispatch_context_1.buildDispatchContext)(params);
+    // Remember the chat type from the inbound event so outbound sends to this
+    // chat (messageFormat card vs post) need no im.chat.get lookup.
+    (0, chat_info_cache_1.rememberChatMode)({
+        accountId: dc.account.accountId,
+        chatId: dc.ctx.chatId,
+        chatType: dc.ctx.chatType,
+    });
     // 1a. Reply routing: handles topic-group thread inference (may mutate dc)
     //     and bot-peer suppression for bot→bot group scenarios (#32980).
     //     See src/messaging/inbound/bot-content.ts for the full rationale.
