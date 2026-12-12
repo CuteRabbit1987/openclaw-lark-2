@@ -496,6 +496,9 @@ function createFeishuReplyDispatcher(params) {
                 ? {
                     shouldEmitToolResult: () => false,
                     shouldEmitToolOutput: () => false,
+                    // OpenClaw 2026.12.x 不再采用上面两个回调（agent-runner 按 verbose 档位自行生成），
+                    // 需用 suppressToolProgressMessages 阻止核心发工具摘要文字，工具步骤只走卡片内面板。
+                    suppressToolProgressMessages: true,
                     // 让工具生命周期回调（onToolStart）在 verbose 关闭时也触发，
                     // 这样工具动态展示不再依赖全局 verbose 开关。
                     allowToolLifecycleWhenProgressHidden: true,

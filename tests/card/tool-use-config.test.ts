@@ -104,6 +104,22 @@ describe("tool-use display resolution", () => {
     await expect(resolve({ cfg, sessionKey: FULL_KEY })).resolves.toMatchObject({ mode: "full" });
   });
 
+  it("still reads the session override when multiple agents have no default", async () => {
+    // OpenClaw 2026.12.x throws AgentSelectionRequiredError from
+    // resolveDefaultAgentId here; the resolver must not fall back to "off".
+    const cfg = {
+      agents: {
+        defaults: { verboseDefault: "off" },
+        list: [{ id: "main" }, { id: "other" }],
+      },
+    };
+    await expect(resolve({ cfg, sessionKey: FULL_KEY })).resolves.toMatchObject({
+      mode: "full",
+      showToolUse: true,
+      showToolResultDetails: true,
+    });
+  });
+
   it("honours the channel-level switch and path detail flag", async () => {
     const feishuCfg = { toolUseDisplay: { enabled: false, showFullPaths: true } };
     await expect(resolve({ feishuCfg, cfg: { agents: { defaults: { verboseDefault: "full" } } } })).resolves.toEqual({

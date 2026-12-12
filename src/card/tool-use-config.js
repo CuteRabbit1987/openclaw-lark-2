@@ -67,7 +67,18 @@ async function resolveSessionVerboseMode(cfg, sessionKey, agentId) {
 }
 function resolveCandidateSessionKeys(cfg, sessionKey) {
     const key = sessionKey.trim().toLowerCase();
-    const defaultAgentId = (0, agent_runtime_1.resolveDefaultAgentId)(cfg);
+    // OpenClaw 2026.12.x：多 agent 且未设默认时 resolveDefaultAgentId 会抛
+    // AgentSelectionRequiredError，导致整体回落到 verbose off、工具面板不显示。
+    // 拿不到默认 agent 时只查当前会话键。
+    let defaultAgentId;
+    try {
+        defaultAgentId = (0, agent_runtime_1.resolveDefaultAgentId)(cfg);
+    }
+    catch {
+        return [key];
+    }
+    if (!defaultAgentId)
+        return [key];
     const fallbackKey = key.replace(/^(agent):[^:]+:/, `$1:${defaultAgentId}:`);
     return fallbackKey !== key ? [key, fallbackKey] : [key];
 }
