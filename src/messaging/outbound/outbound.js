@@ -72,8 +72,14 @@ async function reportDeliveryResult(onDeliveryResult, result) {
 function resolveFeishuSendContext(params) {
     const routeTarget = (0, targets_1.parseFeishuRouteTarget)(params.to);
     const explicitThreadId = params.threadId != null && String(params.threadId).trim() !== '' ? String(params.threadId).trim() : undefined;
-    const explicitReplyToId = params.replyToId?.trim() || undefined;
-    const replyToMessageId = explicitReplyToId ?? routeTarget.replyToMessageId;
+    // Last guard for every outbound path: a non-native ID (e.g. an exec
+    // completion event UUID) would make Feishu reject the reply with 99992354.
+    const rawReplyToId = params.replyToId?.trim() || undefined;
+    const explicitReplyToId = (0, targets_1.normalizeFeishuNativeMessageId)(rawReplyToId);
+    if (rawReplyToId && !explicitReplyToId) {
+        log.info(`dropped non-native reply target ${rawReplyToId}; sending as a new message`);
+    }
+    const replyToMessageId = explicitReplyToId ?? (0, targets_1.normalizeFeishuNativeMessageId)(routeTarget.replyToMessageId);
     const replyInThread = Boolean(explicitThreadId ?? routeTarget.threadId);
     if (!explicitReplyToId && routeTarget.replyToMessageId) {
         log.info('resolved reply target from encoded originating route');

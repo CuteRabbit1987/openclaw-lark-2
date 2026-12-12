@@ -298,8 +298,16 @@ exports.feishuPlugin = {
         buildToolContext: ({ context, hasRepliedRef }) => ({
             currentChannelId: (0, targets_1.normalizeFeishuTarget)(context.To ?? '') ?? undefined,
             currentThreadTs: context.MessageThreadId != null ? String(context.MessageThreadId) : undefined,
-            currentMessageId: context.CurrentMessageId,
+            // Internal turns (exec completion, cron) use UUIDs here; only
+            // native `om_` IDs are usable reply anchors.
+            currentMessageId: (0, targets_1.normalizeFeishuNativeMessageId)(context.CurrentMessageId),
             hasRepliedRef,
+        }),
+        // Drop non-native reply targets so core sends a top-level message
+        // instead of a reply Feishu rejects (99992354).
+        resolveReplyTransport: ({ replyToId, threadId }) => ({
+            replyToId: (0, targets_1.normalizeFeishuNativeMessageId)(replyToId) ?? null,
+            threadId: threadId ?? null,
         }),
     },
     // -------------------------------------------------------------------------

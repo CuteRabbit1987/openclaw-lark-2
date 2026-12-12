@@ -60,6 +60,8 @@ export declare function resolveReceiveIdType(id: string): 'chat_id' | 'open_id' 
 /**
  * 规范化 message_id，去除合成后缀（如 `om_xxx:auth-complete` → `om_xxx`）。
  */
+/** Keep only native Feishu message IDs (`om_...`); internal run/event IDs are dropped. */
+export declare function normalizeFeishuNativeMessageId(value: string | number | null | undefined): string | undefined;
 export declare function normalizeMessageId(messageId: string): string;
 export declare function normalizeMessageId(messageId: string | undefined): string | undefined;
 /**

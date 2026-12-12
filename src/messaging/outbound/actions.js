@@ -17,6 +17,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.feishuMessageActions = void 0;
 const tool_send_1 = require("openclaw/plugin-sdk/tool-send");
 const param_readers_1 = require("openclaw/plugin-sdk/param-readers");
+const targets_1 = require("../../core/targets.js");
 const typebox_1 = require("@sinclair/typebox");
 const sdk_compat_1 = require("../../core/sdk-compat.js");
 const lark_client_1 = require("../../core/lark-client.js");
@@ -121,8 +122,10 @@ function readFeishuSendParams(params, toolContext) {
     // inherit thread context from SDK toolContext.
     const sameChat = !to || to === toolContext?.currentChannelId;
     const replyInThread = sameChat && Boolean(toolContext?.currentThreadTs);
-    const replyToMessageId = (0, param_readers_1.readStringParam)(params, 'replyTo') ??
-        (replyInThread && toolContext?.currentMessageId ? String(toolContext.currentMessageId) : undefined);
+    // Only native `om_` IDs are reply anchors; core may fill `replyTo` with an
+    // internal turn's event UUID (exec completion), which Feishu rejects.
+    const replyToMessageId = (0, targets_1.normalizeFeishuNativeMessageId)((0, param_readers_1.readStringParam)(params, 'replyTo')) ??
+        (replyInThread ? (0, targets_1.normalizeFeishuNativeMessageId)(toolContext?.currentMessageId) : undefined);
     const card = parseCardParam(params.card);
     return {
         to,

@@ -21,6 +21,7 @@ exports.parseFeishuRouteTarget = parseFeishuRouteTarget;
 exports.encodeFeishuRouteTarget = encodeFeishuRouteTarget;
 exports.resolveReceiveIdType = resolveReceiveIdType;
 exports.normalizeMessageId = normalizeMessageId;
+exports.normalizeFeishuNativeMessageId = normalizeFeishuNativeMessageId;
 exports.looksLikeFeishuId = looksLikeFeishuId;
 // ---------------------------------------------------------------------------
 // Known prefix patterns
@@ -164,6 +165,20 @@ function normalizeMessageId(messageId) {
     if (colonIndex >= 0)
         return messageId.slice(0, colonIndex);
     return messageId;
+}
+/**
+ * Keep only native Feishu message IDs (`om_...`) as reply anchors.
+ *
+ * OpenClaw internal turns (exec completion, cron, heartbeat) carry their own
+ * run/event IDs (UUIDs) as the current message ID. Feishu's reply API rejects
+ * those with 99992354, so they must not become reply targets. Mirrors the
+ * official @openclaw/feishu `normalizeFeishuNativeMessageId`.
+ */
+function normalizeFeishuNativeMessageId(value) {
+    if (value == null)
+        return undefined;
+    const id = typeof value === 'number' ? String(value) : String(value).trim();
+    return id.startsWith('om_') ? id : undefined;
 }
 // ---------------------------------------------------------------------------
 // Quick predicate
