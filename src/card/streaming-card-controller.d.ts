@@ -107,6 +107,8 @@ export declare class StreamingCardController {
     private performFlush;
     private buildDisplayText;
     private throttledCardUpdate;
+    private messageToolSentInChat;
+    private sendAnswerBelow;
     private toolUsePanel;
     private releaseToolUsePanel;
     private requestToolUsePanelRefresh;
@@ -126,5 +128,9 @@ export declare class StreamingCardController {
  * `sessionKey` is posted. Resolves quietly when none is active. Never throws.
  */
 export declare function ensureStreamingCardForSession(sessionKey?: string): Promise<void>;
+/** Text left in the streaming card when its answer is moved below a message-tool send. */
+export declare const ANSWER_MOVED_NOTICE = "\u672C\u8F6E\u56DE\u590D\u5DF2\u5B8C\u6210\u3002";
+/** Record that the message tool delivered into the chat of the turn running in `sessionKey`. Never throws. */
+export declare function noteMessageToolSend(sessionKey: string | undefined, result: unknown): void;
 export declare function prepareTerminalCardContent(content: TerminalCardContentInput, imageResolver: TerminalCardTextImageResolver, tableLimit?: number): TerminalCardContentInput;
 export {};
