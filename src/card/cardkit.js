@@ -9,6 +9,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createCardEntity = createCardEntity;
 exports.streamCardContent = streamCardContent;
 exports.updateCardKitCard = updateCardKitCard;
+exports.updateCardKitElement = updateCardKitElement;
 exports.updateCardKitCardForAuth = updateCardKitCardForAuth;
 exports.sendCardByCardId = sendCardByCardId;
 exports.setCardStreamingMode = setCardStreamingMode;
@@ -93,6 +94,29 @@ async function streamCardContent(params) {
         resp,
         api: 'cardElement.content',
         context: `seq=${sequence}, contentLen=${content.length}`,
+    });
+}
+/**
+ * Replace a single card element (identified by its `element_id`) using the
+ * CardKit API, leaving the rest of the card untouched.
+ *
+ * @param params.cardId    - CardKit card ID.
+ * @param params.elementId - The element to replace.
+ * @param params.element   - The new element JSON (must keep the same element_id).
+ * @param params.sequence  - Monotonically increasing sequence number.
+ */
+async function updateCardKitElement(params) {
+    const { cfg, cardId, elementId, element, sequence, accountId } = params;
+    const client = lark_client_1.LarkClient.fromCfg(cfg, accountId).sdk;
+    // SDK 返回类型不完整，运行时包含 code/msg 字段
+    const resp = (await client.cardkit.v1.cardElement.update({
+        data: { element: JSON.stringify(element), sequence },
+        path: { card_id: cardId, element_id: elementId },
+    }));
+    logCardKitResponse({
+        resp,
+        api: 'cardElement.update',
+        context: `seq=${sequence}, elementId=${elementId}`,
     });
 }
 /**

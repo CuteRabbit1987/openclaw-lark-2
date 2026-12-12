@@ -107,9 +107,10 @@ export declare class StreamingCardController {
     private performFlush;
     private buildDisplayText;
     private throttledCardUpdate;
-    private lastToolUseStatusUpdateTime;
-    private throttledToolUseStatusUpdate;
-    private updateToolUseStatus;
+    private toolUsePanel;
+    private releaseToolUsePanel;
+    private requestToolUsePanelRefresh;
+    private flushToolUsePanel;
     private finalizeCard;
     /**
      * Close streaming mode then update card content (shared by onError and abortCard).

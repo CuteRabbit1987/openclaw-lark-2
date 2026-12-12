@@ -9,7 +9,7 @@
  * different agent response states (thinking, streaming, complete, confirm).
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.STREAMING_ELEMENT_ID = void 0;
+exports.TOOL_USE_PANEL_ELEMENT_ID = exports.STREAMING_ELEMENT_ID = void 0;
 exports.CARD_SIZE_LIMIT_BYTES = exports.CARD_ELEMENT_LIMIT = void 0;
 exports.splitReasoningText = splitReasoningText;
 exports.stripReasoningTags = stripReasoningTags;
@@ -21,6 +21,7 @@ exports.formatFooterRuntimeSegments = formatFooterRuntimeSegments;
 exports.buildCardContent = buildCardContent;
 exports.buildStreamingThinkingCard = buildStreamingThinkingCard;
 exports.buildStreamingPreAnswerCard = buildStreamingPreAnswerCard;
+exports.buildStreamingToolUsePanelElement = buildStreamingToolUsePanelElement;
 exports.buildBoundedCompleteCard = buildBoundedCompleteCard;
 exports.countCardElements = countCardElements;
 exports.estimateCardBytes = estimateCardBytes;
@@ -36,6 +37,13 @@ const tool_use_display_1 = require("./tool-use-display.js");
  * streaming updates.
  */
 exports.STREAMING_ELEMENT_ID = 'streaming_content';
+/**
+ * Element ID of the tool-use panel in streaming cards. The controller
+ * updates this element alone (CardKit `cardElement.update`) so the panel
+ * keeps refreshing after answer text has started streaming, without
+ * resending the answer.
+ */
+exports.TOOL_USE_PANEL_ELEMENT_ID = 'tool_use_panel';
 const TOOL_USE_STEP_CONTENT_INDENT = '0px 0px 0px 22px';
 /**
  * Feishu card JSON 2.0 hard limit: a card may contain at most 200
@@ -559,15 +567,16 @@ function buildStreamingThinkingCard(showToolUse = true) {
  * Used both for the initial card and for live updates during tool calls.
  */
 function buildStreamingPreAnswerCard(params) {
-    const { steps, elapsedMs, showToolUse = true } = params;
-    const hasSteps = Boolean(steps?.length);
+    const { steps, elapsedMs, showToolUse = true, text = '', expanded } = params;
     const elements = [];
     if (showToolUse) {
-        elements.push(hasSteps ? buildStreamingToolUseActivePanel({ steps: steps, elapsedMs }) : buildStreamingToolUsePendingPanel());
+        elements.push(buildStreamingToolUsePanelElement({ steps, elapsedMs, expanded }));
     }
     elements.push({
         tag: 'markdown',
-        content: '',
+        // Carry the already-streamed answer so a full-card refresh never
+        // blanks text that was streamed into this element earlier.
+        content: text,
         text_align: 'left',
         text_size: 'normal_v2',
         margin: '0px 0px 0px 0px',
@@ -595,6 +604,24 @@ function buildStreamingPreAnswerCard(params) {
         },
         body: { elements },
     };
+}
+/**
+ * Build the tool-use panel element for a streaming card, tagged with
+ * TOOL_USE_PANEL_ELEMENT_ID so it can be updated on its own.
+ *
+ * `expanded` defaults to true while steps are shown (pre-answer phase);
+ * callers pass false once answer text is visible so the panel does not
+ * push the answer down.
+ */
+function buildStreamingToolUsePanelElement(params = {}) {
+    const { steps, elapsedMs, expanded } = params;
+    const panel = steps?.length
+        ? buildStreamingToolUseActivePanel({ steps, elapsedMs })
+        : buildStreamingToolUsePendingPanel();
+    if (expanded != null && steps?.length)
+        panel.expanded = expanded;
+    panel.element_id = exports.TOOL_USE_PANEL_ELEMENT_ID;
+    return panel;
 }
 /**
  * Build the collapsible panel for the active pre-answer phase.

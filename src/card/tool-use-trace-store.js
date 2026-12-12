@@ -15,6 +15,7 @@ exports.clearToolUseTraceRun = clearToolUseTraceRun;
 exports.recordToolUseStart = recordToolUseStart;
 exports.recordToolUseEnd = recordToolUseEnd;
 exports.getToolUseTraceSteps = getToolUseTraceSteps;
+exports.subscribeToolUseTrace = subscribeToolUseTrace;
 exports.sanitizeTraceValue = sanitizeTraceValue;
 const reasoning_utils_1 = require("./reasoning-utils.js");
 const TRACE_TTL_MS = 30 * 60 * 1000;
@@ -26,6 +27,46 @@ const RESULT_STRING_LIMIT = 1024;
 const COMMAND_STRING_LIMIT = 4096;
 const PATH_STRING_LIMIT = 2048;
 const sessionTraces = new Map();
+/** sessionKey -> listeners notified after a step is recorded or updated. */
+const traceListeners = new Map();
+/** Start events for the same call within this window are merged into one step. */
+const START_DEDUP_WINDOW_MS = 5_000;
+/**
+ * Subscribe to step changes for one session (used by the streaming card to
+ * refresh its tool-use panel as soon as a tool starts or finishes).
+ * Returns an unsubscribe function.
+ */
+function subscribeToolUseTrace(sessionKey, listener) {
+    if (!sessionKey || typeof listener !== 'function')
+        return () => { };
+    let set = traceListeners.get(sessionKey);
+    if (!set) {
+        set = new Set();
+        traceListeners.set(sessionKey, set);
+    }
+    set.add(listener);
+    return () => {
+        const current = traceListeners.get(sessionKey);
+        if (!current)
+            return;
+        current.delete(listener);
+        if (current.size === 0)
+            traceListeners.delete(sessionKey);
+    };
+}
+function notifyTraceListeners(sessionKey) {
+    const set = traceListeners.get(sessionKey);
+    if (!set)
+        return;
+    for (const listener of [...set]) {
+        try {
+            listener();
+        }
+        catch {
+            // Listeners are UI refresh triggers; never let one break recording.
+        }
+    }
+}
 function startToolUseTraceRun(sessionKey) {
     if (!sessionKey)
         return;
@@ -58,6 +99,24 @@ function recordToolUseStart(params) {
         }
     }
     const now = Date.now();
+    const sanitizedParams = sanitizeTraceValue(toolParams, 0, { source: 'params' });
+    // The same call is reported twice: by the plugin's before_tool_call hook
+    // and by core's onToolStart callback. Merge them into one step instead of
+    // rendering a duplicate row that stays "Running" forever.
+    const existing = findDuplicateStartIndex(state.steps, toolName, sanitizedParams, toolCallId, now);
+    if (existing >= 0) {
+        const step = state.steps[existing];
+        if (step) {
+            if (toolCallId && !step.toolCallId)
+                step.toolCallId = toolCallId;
+            if (runId && !step.runId)
+                step.runId = runId;
+            if (!step.params && sanitizedParams)
+                step.params = sanitizedParams;
+            state.updatedAt = now;
+        }
+        return;
+    }
     if (state.steps.length >= MAX_STEPS_PER_SESSION) {
         state.steps.splice(0, state.steps.length - MAX_STEPS_PER_SESSION + 1);
     }
@@ -67,12 +126,13 @@ function recordToolUseStart(params) {
         toolName,
         toolCallId: toolCallId || undefined,
         runId: runId || undefined,
-        params: sanitizeTraceValue(toolParams, 0, { source: 'params' }),
+        params: sanitizedParams,
         status: 'running',
         startedAt: now,
     });
     state.nextSeq += 1;
     state.updatedAt = now;
+    notifyTraceListeners(sessionKey);
 }
 function recordToolUseEnd(params) {
     const { sessionKey, toolName, toolParams, toolCallId, runId, result, error, durationMs } = params;
@@ -87,11 +147,12 @@ function recordToolUseEnd(params) {
     const now = Date.now();
     const sanitizedParams = sanitizeTraceValue(toolParams, 0, { source: 'params' });
     const pendingIndex = findPendingStepIndex(state.steps, toolName, sanitizedParams, toolCallId);
+    const failed = Boolean(error) || isFailedToolResult(result);
     if (pendingIndex >= 0) {
         const step = state.steps[pendingIndex];
         if (!step)
             return;
-        step.status = error ? 'error' : 'success';
+        step.status = failed ? 'error' : 'success';
         step.result = sanitizeTraceValue(result, 0, { source: 'result' });
         step.error = error ? (0, reasoning_utils_1.truncateText)(error, 160) : undefined;
         step.durationMs = durationMs;
@@ -100,6 +161,7 @@ function recordToolUseEnd(params) {
             step.params = sanitizedParams;
         }
         state.updatedAt = now;
+        notifyTraceListeners(sessionKey);
         return;
     }
     state.steps.push({
@@ -112,12 +174,55 @@ function recordToolUseEnd(params) {
         result: sanitizeTraceValue(result, 0, { source: 'result' }),
         error: error ? (0, reasoning_utils_1.truncateText)(error, 160) : undefined,
         durationMs,
-        status: error ? 'error' : 'success',
+        status: failed ? 'error' : 'success',
         startedAt: now,
         finishedAt: now,
     });
     state.nextSeq += 1;
     state.updatedAt = now;
+    notifyTraceListeners(sessionKey);
+}
+/**
+ * A missing `error` is not proof of success (see OpenClaw after_tool_call
+ * docs). Recognise the explicit failure markers tools put in their result.
+ */
+function isFailedToolResult(result) {
+    if (!result || typeof result !== 'object')
+        return false;
+    if (result.isError === true)
+        return true;
+    const details = result.details;
+    const status = typeof result.status === 'string'
+        ? result.status
+        : details && typeof details === 'object' && typeof details.status === 'string'
+            ? details.status
+            : undefined;
+    return status === 'failed' || status === 'error';
+}
+function findDuplicateStartIndex(steps, toolName, params, toolCallId, now) {
+    if (toolCallId) {
+        for (let index = steps.length - 1; index >= 0; index -= 1) {
+            if (steps[index]?.toolCallId === toolCallId)
+                return index;
+        }
+    }
+    const normalizedToolName = (0, reasoning_utils_1.normalizeToolName)(toolName);
+    const paramsKey = fingerprintTraceValue(params);
+    for (let index = steps.length - 1; index >= 0; index -= 1) {
+        const step = steps[index];
+        if (!step || step.status !== 'running')
+            continue;
+        // Two different call ids are two concurrent calls, never duplicates.
+        if (step.toolCallId && toolCallId && step.toolCallId !== toolCallId)
+            continue;
+        if ((0, reasoning_utils_1.normalizeToolName)(step.toolName) !== normalizedToolName)
+            continue;
+        if (now - step.startedAt > START_DEDUP_WINDOW_MS)
+            continue;
+        if (fingerprintTraceValue(step.params) === paramsKey)
+            return index;
+    }
+    return -1;
 }
 function getToolUseTraceSteps(sessionKey) {
     if (!sessionKey)
