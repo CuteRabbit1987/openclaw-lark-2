@@ -288,11 +288,17 @@ async function dispatchToAgent(params) {
     const dc = (0, dispatch_context_1.buildDispatchContext)(params);
     // Remember the chat type from the inbound event so outbound sends to this
     // chat (messageFormat card vs post) need no im.chat.get lookup.
-    (0, chat_info_cache_1.rememberChatMode)({
-        accountId: dc.account.accountId,
-        chatId: dc.ctx.chatId,
-        chatType: dc.ctx.chatType,
-    });
+    // Best effort: a cache miss only costs one im.chat.get later.
+    try {
+        chat_info_cache_1.rememberChatMode?.({
+            accountId: dc.account?.accountId,
+            chatId: dc.ctx?.chatId,
+            chatType: dc.ctx?.chatType,
+        });
+    }
+    catch {
+        // ignore
+    }
     // 1a. Reply routing: handles topic-group thread inference (may mutate dc)
     //     and bot-peer suppression for bot→bot group scenarios (#32980).
     //     See src/messaging/inbound/bot-content.ts for the full rationale.
