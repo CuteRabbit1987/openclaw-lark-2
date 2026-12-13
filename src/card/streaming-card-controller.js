@@ -485,15 +485,6 @@ class StreamingCardController {
         if (!this.shouldDisplayToolUse)
             return;
         const phase = payload.phase ?? 'start';
-        // TEMP-TOOL-TITLE-PROBE（验证后删除）：只记录工具名与参数键名，不记录参数内容。
-        if (phase === 'start') {
-            const probeArgs = payload.args;
-            const probeKeys = probeArgs && typeof probeArgs === 'object' ? Object.keys(probeArgs) : [];
-            const probeTitle = probeArgs && typeof probeArgs === 'object' && typeof probeArgs.title === 'string'
-                ? (probeArgs.title.trim() ? `len=${probeArgs.title.trim().length}` : 'blank')
-                : 'absent';
-            log.info('tool-title-probe', { name: payload.name, argKeys: probeKeys, title: probeTitle });
-        }
         // 把工具生命周期写入 trace store，卡片才能渲染出"正在调用什么工具"的步骤。
         if (phase === 'start') {
             (0, tool_use_trace_store_1.recordToolUseStart)({
