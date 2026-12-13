@@ -63,6 +63,8 @@ const lark_ticket_1 = require("../core/lark-ticket.js");
 const lark_logger_1 = require("../core/lark-logger.js");
 const ask_user_gateway_card_1 = require("../card/ask-user-gateway-card.js");
 const send_1 = require("../messaging/outbound/send.js");
+const model_menu_1 = require("./model-menu.js");
+const lark_client_1 = require("../core/lark-client.js");
 const synthetic_message_1 = require("../messaging/inbound/synthetic-message.js");
 const chat_info_cache_1 = require("../core/chat-info-cache.js");
 const message_lookup_1 = require("../messaging/shared/message-lookup.js");
@@ -632,7 +634,15 @@ async function handleCardActionEvent(ctx, data) {
                 const messageId = data?.open_message_id ?? data?.context?.open_message_id;
                 if (!messageId)
                     return { toast: { type: 'error', content: '缺少消息 ID' } };
-                const providerMap = ctx.cfg?.models?.providers ?? {};
+                // 用运行时的最新配置，不要用会话开始时的快照：模型配置改了要立刻反映。
+                let liveCfg = ctx.cfg;
+                try {
+                    liveCfg = lark_client_1.LarkClient.runtime?.config?.current?.() ?? ctx.cfg;
+                }
+                catch {
+                    // runtime 未就绪时退回会话配置
+                }
+                const providerMap = liveCfg?.models?.providers ?? {};
                 const providers = Object.entries(providerMap).map(([id, entry]) => ({
                     id,
                     count: Array.isArray(entry?.models) ? entry.models.length : undefined,
@@ -650,7 +660,7 @@ async function handleCardActionEvent(ctx, data) {
                     const card = (0, model_menu_1.buildModelCard)({
                         provider,
                         models,
-                        currentModel: ctx.cfg?.agents?.defaults?.model,
+                        currentModel: liveCfg?.agents?.defaults?.model,
                         providers,
                         lockedProvider: provider,
                     });
