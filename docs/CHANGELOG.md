@@ -9,6 +9,16 @@
 
 ---
 
+## 2026-12-13：斜杠命令进入飞书 `/` 面板
+
+| 提交 | 内容 |
+|---|---|
+| `7de5d86` | 启动时把 26 个常用命令注册到飞书的输入框 `/` 面板，每条带中文说明 |
+
+调用 `application/v7/app_slash_commands`（需 `application:app_slash_command:read` / `write`）。同步是声明式的：只管理内置目录里的命令，同名只刷新描述，从不删除别的工具注册的命令；缺少权限或版本未发布时只记日志，不影响收发消息。
+
+开关：`channels.feishu.slashCommands.enabled`（默认开），`channels.feishu.slashCommands.only` 可只注册指定命令。
+
 ## 2026-12-13：模型选择器改为下拉
 
 | 提交 | 内容 |

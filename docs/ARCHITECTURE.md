@@ -92,6 +92,24 @@
 
 限制：已发出的卡片是快照，配置变化不会自动刷新，需要重新发 `/models`。
 
+## 斜杠命令面板
+
+飞书的输入框 `/` 面板通过 `application/v7/app_slash_commands` 注册，这是唯一能写到 `/` 补全里的公开接口（机器人自定义菜单只能放在输入框旁，且必须后台手工配置）。
+
+| 环节 | 位置 |
+|---|---|
+| 命令目录与中文描述 | `src/channel/slash-commands.js` 的 `COMMAND_CATALOG` |
+| 同步逻辑 | `syncSlashCommands`：GET 列表 → 按名字比对 → 缺失创建、描述变更则 PATCH |
+| 触发点 | `src/channel/monitor.js`，每个账号启动时一次 |
+
+三条安全约束：
+
+- 只管理目录里的命令，**不删除**别的工具注册的命令。
+- 同步失败（缺权限、版本未发布、网络）只记日志，绝不阻塞收发消息。
+- 命令名即触发文本：用户点选后客户端发送 `/<name>`，走现有命令管线，无需额外处理。
+
+开关：`channels.feishu.slashCommands.enabled`（默认开）、`.only`（白名单）。
+
 ## 配置
 
 配置位于 `channels.feishu`，支持多账号（`accounts.<appId>` 覆盖）。常用项：
