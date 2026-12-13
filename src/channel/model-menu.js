@@ -46,37 +46,122 @@ function withFeishuButtons(buttons, buttonsPerRow) {
     return { feishu: { buttons, ...buttonsPerRow ? { buttonsPerRow } : {} } };
 }
 /**
- * Command-carrying option value for a select. The card action handler turns
- * `cmd:` options back into a synthetic user message, the same mechanism the
- * button picker uses.
+ * Option value prefixes. The card action handler reads them back:
+ *   mp:provider:<id>          — a provider was picked; answer with its models
+ *   mp:model:<provider>/<id>  — a model was picked; switch to it
  */
-const CMD_PREFIX = 'cmd:';
-/** Build a 2.0 card holding one dropdown. */
-function buildSelectCard(params) {
-    const { title, placeholder, options } = params;
-    if (!options.length)
-        return null;
+const MP_PROVIDER_PREFIX = 'mp:provider:';
+const MP_MODEL_PREFIX = 'mp:model:';
+/** Build a 2.0 card that holds the provider dropdown (plus a locked one). */
+function buildPickerCard(params) {
+    const { title, elements } = params;
     return {
         schema: '2.0',
         config: { update_multi: true },
-        body: {
-            elements: [
-                { tag: 'markdown', content: title },
-                {
-                    tag: 'select_static',
-                    placeholder: { tag: 'plain_text', content: placeholder },
-                    options: options.map((option) => ({
-                        text: { tag: 'plain_text', content: option.label },
-                        value: CMD_PREFIX + option.prompt,
-                    })),
-                },
-            ],
-        },
+        body: { elements: [{ tag: 'markdown', content: title }, ...elements] },
     };
+}
+/** A dropdown; `locked` renders it disabled with the chosen value shown. */
+function selectElement(params) {
+    const { placeholder, options, locked, initialOption } = params;
+    const element = {
+        tag: 'select_static',
+        placeholder: { tag: 'plain_text', content: placeholder },
+        options: options.map((option) => ({
+            text: { tag: 'plain_text', content: option.label },
+            value: option.value,
+        })),
+    };
+    if (locked) {
+        element.disabled = true;
+        if (initialOption)
+            element.initial_option = initialOption;
+    }
+    return element;
 }
 /** Wrap a card into the channelData shape core expects. */
 function withFeishuCard(card) {
     return card ? { feishu: { nativeCard: card } } : null;
+}
+/** Provider card: one dropdown of providers. */
+function buildProviderCard(params) {
+    const { providers, currentModel, lockedProvider } = params;
+    const options = providers.map((provider) => ({
+        label: provider.count === undefined ? provider.id : `${provider.id} (${provider.count})`,
+        value: MP_PROVIDER_PREFIX + provider.id,
+    }));
+    if (options.length === 0)
+        return null;
+    const elements = [];
+    if (lockedProvider) {
+        elements.push(selectElement({
+            placeholder: '提供商',
+            locked: true,
+            initialOption: MP_PROVIDER_PREFIX + lockedProvider,
+            options,
+        }));
+    }
+    else {
+        elements.push(selectElement({ placeholder: '选择提供商', options }));
+    }
+    return buildPickerCard({ title: '**切换模型**', elements });
+}
+/** Model card: optional locked provider dropdown plus the model dropdown. */
+function buildModelCard(params) {
+    const { provider, models, currentModel, providers, lockedProvider, navigation } = params;
+    const options = models.map((model) => {
+        const qualified = qualify(provider, model);
+        const isCurrent = currentModel === qualified || currentModel === model;
+        return { label: isCurrent ? `${model} ✓` : model, value: MP_MODEL_PREFIX + qualified };
+    });
+    if (Array.isArray(navigation)) {
+        for (const item of navigation)
+            options.push({ label: item.label, value: `cmd:${item.command}` });
+    }
+    const elements = [];
+    if (lockedProvider && Array.isArray(providers)) {
+        elements.push(selectElement({
+            placeholder: '提供商',
+            locked: true,
+            initialOption: MP_PROVIDER_PREFIX + lockedProvider,
+            options: providers.map((item) => ({
+                label: item.count === undefined ? item.id : `${item.id} (${item.count})`,
+                value: MP_PROVIDER_PREFIX + item.id,
+            })),
+        }));
+    }
+    elements.push({ tag: 'markdown', content: `**${provider}** · 选择模型` });
+    elements.push(selectElement({ placeholder: '选择模型', options }));
+    return buildPickerCard({ title: '**切换模型**', elements });
+}
+/** Both dropdowns locked, with the outcome written on the card. */
+function buildDoneCard(params) {
+    const { provider, model, providers } = params;
+    const elements = [];
+    if (Array.isArray(providers)) {
+        elements.push(selectElement({
+            placeholder: '提供商',
+            locked: true,
+            initialOption: MP_PROVIDER_PREFIX + provider,
+            options: providers.map((item) => ({
+                label: item.count === undefined ? item.id : `${item.id} (${item.count})`,
+                value: MP_PROVIDER_PREFIX + item.id,
+            })),
+        }));
+    }
+    elements.push({ tag: 'markdown', content: `**${provider}** · 已选模型` });
+    elements.push(selectElement({
+        placeholder: '模型',
+        locked: true,
+        initialOption: MP_MODEL_PREFIX + qualify(provider, model),
+        options: [{ label: model, value: MP_MODEL_PREFIX + qualify(provider, model) }],
+    }));
+    elements.push({ tag: 'markdown', content: `**已切换到 ${qualify(provider, model)}**` });
+    return buildPickerCard({ title: '**切换模型**', elements });
+}
+/** A model id may carry slashes of its own; only prefix when absent. */
+function qualify(provider, model) {
+    return model === provider || model.startsWith(`${provider}/`) ? model : `${provider}/${model}`;
 }
 /** The provider list, shared by the menu and provider hooks. */
 function buildProviderButtons(params) {
@@ -98,14 +183,9 @@ function buildProviderButtons(params) {
  * The provider list shown by `/models` (and by the bare `/model` picker).
  */
 function buildFeishuModelsMenuChannelData(params) {
-    const buttons = buildProviderButtons(params);
-    if (buttons.length === 0)
-        return null;
-    return withFeishuCard(buildSelectCard({
-        title: '**选择提供商**',
-        placeholder: '提供商',
-        options: buttons.map((button) => ({ label: button.label, prompt: button.prompt })),
-    })) ?? withFeishuButtons(buttons);
+    const providers = Array.isArray(params?.providers) ? params.providers : [];
+    const card = buildProviderCard({ providers, currentModel: params?.currentModel });
+    return withFeishuCard(card) ?? (buildProviderButtons(params).length ? withFeishuButtons(buildProviderButtons(params)) : null);
 }
 exports.buildFeishuModelsMenuChannelData = buildFeishuModelsMenuChannelData;
 /** Alias of {@link buildFeishuModelsMenuChannelData} used by core's provider hook. */
@@ -173,10 +253,16 @@ function buildFeishuModelsListChannelData(params) {
         }
     }
     buttons.push({ label: '« Back', prompt: '/models providers' });
-    const card = buildSelectCard({
-        title: `**${provider}** · 选择模型`,
-        placeholder: '模型',
-        options: buttons.map((button) => ({ label: button.label, prompt: button.prompt })),
+    const navigation = buttons
+        .filter((button) => button.prompt.startsWith('/models'))
+        .map((button) => ({ label: button.label, command: button.prompt }));
+    const card = buildModelCard({
+        provider,
+        models: pageModels,
+        currentModel,
+        providers: params?.providers,
+        lockedProvider: params?.providerLocked ? provider : undefined,
+        navigation,
     });
     return withFeishuCard(card) ?? withFeishuButtons(buttons, 1);
 }
@@ -188,4 +274,8 @@ function buildFeishuModelBrowseChannelData() {
     return withFeishuButtons([{ label: 'Browse providers', prompt: '/models providers' }], 1);
 }
 exports.buildFeishuModelBrowseChannelData = buildFeishuModelBrowseChannelData;
-exports.CMD_PREFIX = CMD_PREFIX;
+exports.MP_PROVIDER_PREFIX = MP_PROVIDER_PREFIX;
+exports.MP_MODEL_PREFIX = MP_MODEL_PREFIX;
+exports.buildModelCard = buildModelCard;
+exports.buildDoneCard = buildDoneCard;
+exports.buildProviderCard = buildProviderCard;

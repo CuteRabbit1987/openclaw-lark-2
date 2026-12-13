@@ -616,8 +616,8 @@ async function handleCardActionEvent(ctx, data) {
         const injectResult = handleInjectPromptAction(ctx, data);
         if (injectResult !== undefined)
             return injectResult;
-        // 模型选择器的下拉：选项值形如 `cmd:/model provider/model -s`，
-        // 复用按钮的注入路径，把选中项当作用户输入的命令执行。
+        // 模型选择器：一张卡里级联。选提供商 → 响应里换成「锁定提供商 + 模型下拉」；
+        // 选模型 → 执行切换，并把两个下拉都锁死、写上结果。
         {
             const a = data?.action;
             const option = typeof a?.option === 'string' ? a.option.trim() : '';
@@ -625,11 +625,55 @@ async function handleCardActionEvent(ctx, data) {
                 const prompt = option.slice(4).trim();
                 if (!prompt)
                     return { toast: { type: 'error', content: '选项无效' } };
-                const patched = {
-                    ...data,
-                    action: { ...a, value: { action: 'inject_prompt', prompt } },
-                };
-                return handleInjectPromptAction(ctx, patched) ?? { toast: { type: 'info', content: `已选择：${prompt}` } };
+                handleInjectPromptAction(ctx, { ...data, action: { ...a, value: { action: 'inject_prompt', prompt } } });
+                return { toast: { type: 'info', content: `已选择：${prompt}` } };
+            }
+            if (a?.tag === 'select_static' && option.startsWith('mp:')) {
+                const messageId = data?.open_message_id ?? data?.context?.open_message_id;
+                if (!messageId)
+                    return { toast: { type: 'error', content: '缺少消息 ID' } };
+                const providerMap = ctx.cfg?.models?.providers ?? {};
+                const providers = Object.entries(providerMap).map(([id, entry]) => ({
+                    id,
+                    count: Array.isArray(entry?.models) ? entry.models.length : undefined,
+                }));
+                if (option.startsWith('mp:provider:')) {
+                    const provider = option.slice('mp:provider:'.length);
+                    const entry = providerMap[provider];
+                    if (!entry) {
+                        elog.warn(`model picker: unknown provider ${provider}`);
+                        return { toast: { type: 'error', content: `未知提供商：${provider}` } };
+                    }
+                    const models = (Array.isArray(entry.models) ? entry.models : [])
+                        .map((model) => (typeof model === 'string' ? model : model?.id))
+                        .filter((model) => typeof model === 'string' && model.trim());
+                    const card = (0, model_menu_1.buildModelCard)({
+                        provider,
+                        models,
+                        currentModel: ctx.cfg?.agents?.defaults?.model,
+                        providers,
+                        lockedProvider: provider,
+                    });
+                    elog.info(`model picker: provider=${provider} models=${models.length}`);
+                    return { toast: { type: 'info', content: `已选择 ${provider}` }, card: { type: 'raw', data: card } };
+                }
+                if (option.startsWith('mp:model:')) {
+                    const qualified = option.slice('mp:model:'.length);
+                    const slash = qualified.indexOf('/');
+                    const provider = slash > 0 ? qualified.slice(0, slash) : '';
+                    const model = slash > 0 ? qualified.slice(slash + 1) : qualified;
+                    const prompt = `/model ${qualified} -s`;
+                    // handleInjectPromptAction 自身就是同步返回、异步派发，直接调用即可。
+                    try {
+                        handleInjectPromptAction(ctx, { ...data, action: { ...a, value: { action: 'inject_prompt', prompt } } });
+                    }
+                    catch (e) {
+                        elog.warn(`model picker: inject failed ${e instanceof Error ? e.message : String(e)}`);
+                    }
+                    const card = (0, model_menu_1.buildDoneCard)({ provider, model, providers });
+                    elog.info(`model picker: switch=${qualified}`);
+                    return { toast: { type: 'success', content: `已切换到 ${qualified}` }, card: { type: 'raw', data: card } };
+                }
             }
         }
         // Gateway ask_user：内置 ask_user 工具的选项按钮卡片
