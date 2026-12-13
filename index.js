@@ -175,6 +175,12 @@ const plugin = {
                     log.info(`hid background tool notice session=${event?.sessionKey ?? ctx?.sessionKey ?? '-'} text=${String(event?.payload?.text ?? '').slice(0, 40)}`);
                     return { cancel: true, reason: 'feishu-background-tool-notice' };
                 }
+                // TEMP-NOTICE-PROBE: record what a tool-kind payload actually
+                // looks like when it is NOT cancelled, so the predicate can be
+                // matched against reality instead of assumptions.
+                if ((event?.channel ?? ctx?.channelId) === 'feishu' && event?.kind === 'tool') {
+                    log.info(`notice-probe pass kind=${event?.kind} keys=${JSON.stringify(Object.keys(event?.payload ?? {}))} presentation=${Boolean(event?.payload?.presentation)} channelData=${Boolean(event?.payload?.channelData)} text=${String(event?.payload?.text ?? '').slice(0, 30)}`);
+                }
             }
             catch (err) {
                 log.warn(`reply_payload_sending hook error (ignored): ${err instanceof Error ? err.message : String(err)}`);

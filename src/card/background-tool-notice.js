@@ -45,6 +45,55 @@ function isPlainTextPayload(payload) {
     return true;
 }
 /**
+ * Card tags that make a payload something the user must act on. A card that
+ * carries any of these (approval buttons, ask-user forms, checkers) is never a
+ * tool notice, so it must reach the user.
+ */
+const INTERACTIVE_TAGS = new Set(['button', 'select_static', 'select_person', 'multi_select_static', 'multi_select_person', 'input', 'form', 'checker', 'date_picker', 'overflow', 'table', 'column_set']);
+/** Recursively look for an interactive tag in a card payload. */
+function hasInteractiveElement(node, depth = 0) {
+    if (node == null || typeof node !== 'object' || depth > 12)
+        return false;
+    if (Array.isArray(node))
+        return node.some((item) => hasInteractiveElement(item, depth + 1));
+    if (typeof node.tag === 'string' && INTERACTIVE_TAGS.has(node.tag))
+        return true;
+    for (const key of Object.keys(node)) {
+        if (hasInteractiveElement(node[key], depth + 1))
+            return true;
+    }
+    return false;
+}
+/**
+ * True for a payload whose only content is a card, and that card has nothing
+ * the user can press. Tool notices are rendered as such cards by the outbound
+ * path, so they land as their own message whenever no streaming card exists.
+ * Media, errors, locations and every interactive card are excluded.
+ */
+function isNonInteractiveCardPayload(payload) {
+    if (!payload || typeof payload !== 'object')
+        return false;
+    if (payload.isError)
+        return false;
+    if (payload.mediaUrl || (Array.isArray(payload.mediaUrls) && payload.mediaUrls.length > 0))
+        return false;
+    if (Array.isArray(payload.attachments) && payload.attachments.length > 0)
+        return false;
+    if (payload.location)
+        return false;
+    const card = payload.presentation?.card
+        ?? payload.channelData?.feishu?.nativeCard
+        ?? payload.channelData?.feishu?.card
+        ?? payload.interactive?.card;
+    if (!card || typeof card !== 'object')
+        return false;
+    if (hasInteractiveElement(card))
+        return false;
+    // A card built from an explicit tool/problem marker is still something the
+    // user has to read; only the plain "what I am doing" notice is hidden.
+    return true;
+}
+/**
  * Decide whether a `reply_payload_sending` event is a background tool notice
  * that should be cancelled. Never throws.
  */
@@ -57,7 +106,8 @@ function shouldHideBackgroundToolNotice(event, ctx, cfg) {
             return false;
         if (event?.kind !== 'tool')
             return false;
-        if (!isPlainTextPayload(event?.payload))
+        const payload = event?.payload;
+        if (!isPlainTextPayload(payload) && !isNonInteractiveCardPayload(payload))
             return false;
         const sessionKey = event?.sessionKey ?? ctx?.sessionKey;
         if (!sessionKey)
