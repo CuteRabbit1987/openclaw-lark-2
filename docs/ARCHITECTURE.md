@@ -36,6 +36,8 @@
 | `flush-controller.js` | 更新节流与串行化，避免与回答流抢序号 |
 | `tool-use-trace-store.js` | 按会话记录工具步骤（名称、参数、时长、状态），带 TTL 与上限 |
 | `tool-use-display.js` | 把步骤转成可显示的标题、详情、图标、状态 |
+| `exec-title-prompt.js` | 每轮注入的标题规则与会话判定 |
+| `exec-title-gate.js` | 缺标题时的拦截与防死循环 |
 | `tool-use-config.js` | 解析 verbose 档位，决定是否显示工具面板、是否显示结果详情 |
 | `markdown-style.js` | Markdown 样式优化（标题降级、表格空行等） |
 | `reply-mode.js` | 决定流式/静态投递（私聊、群聊、话题） |
@@ -47,6 +49,28 @@
 - 标题：意图或中文动作名 + 时长，右侧状态文字（成功/失败）
 - 详情：命令文本、文件路径、搜索词等
 - 元素总数受预算限制，超出后折叠为「还有 N 步未显示」，避免卡片超出飞书上限（错误码 300305）
+
+### 步骤标题怎么来的
+
+标题按下面的顺序取第一个可用的值：
+
+1. 参数 `description`
+2. 参数 `title`（OpenClaw 的 exec 工具自带这个字段）
+3. 中文动作名（映射表）
+4. 「调用工具」
+
+意图文本做通用清洗和密钥脱敏，超过 40 字截断加省略号；详情行不重复已经用作标题的那句话。
+
+映射表覆盖常规工具和后期新增的核心工具，例如 `exec` 执行命令、`read` 读取文件、`edit`/`apply_patch` 编辑文件、`web_search` 联网搜索、`web_fetch` 抓取网页、`grep` 搜索文本、`glob` 搜索文件、`sessions_spawn` 运行子代理、`message` 收发消息、`tool_search` 查找工具、`progress_card` 更新进度卡、`memory_search` 检索记忆、`automations` 定时任务。`dispatch_action` 按它转发的工具显示，例如转发到 `web_search` 就是「联网搜索」并带搜索词。
+
+### 标题必填的两层机制
+
+`title` 在 OpenClaw 里是可选参数，模型经常省略。插件对飞书会话加了两层，共用一个开关：
+
+1. **提示**：`before_prompt_build` 每轮追加一行规则，要求 exec 填 `title`，给出字数上限和示例。
+2. **拦截**：`before_tool_call` 检查飞书会话的 exec 调用，没有 `title` 时拒绝并把原因回给模型，模型重试时补上。同一条命令 2 分钟内只拦一次，第二次放行，避免死循环。
+
+限制：提示不等于保证；被拒的那次调用会在面板里显示为失败步骤；子代理会话和非飞书通道不适用。
 
 ## 配置
 

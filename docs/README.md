@@ -6,7 +6,6 @@
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 插件结构、卡片渲染链路、关键模块职责 |
 | [OPERATIONS.md](OPERATIONS.md) | 开发运维：重载、补丁、回退、测试、排错 |
-| [tool-title.md](tool-title.md) | 工具步骤标题功能：意图标题、规则注入、拦截机制 |
 | [CHANGELOG.md](CHANGELOG.md) | 更新历史（按日期与提交号） |
 
 ## 快速上手

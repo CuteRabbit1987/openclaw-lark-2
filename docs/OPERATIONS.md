@@ -97,6 +97,7 @@ npx vitest run tests/messaging --maxWorkers=1
 
 - 两个目录**分开跑**。合并跑会超过本机命令的内存上限（约 800 MiB），报 `shared host exec memory budget was exceeded`。
 - `tests/card/tool-use-config.test.ts` 依赖本机会话库，偶发初始化超时，单独重跑即可。
+- 工具步骤标题相关的三个测试文件：`tests/card/tool-use-display.test.ts`（取值顺序、转发工具识别、截断、脱敏）、`exec-title-prompt.test.ts`（会话判定、开关）、`exec-title-gate.test.ts`（拦截与放行）。
 - 改动卡片逻辑时，除了跑测试，还要在飞书客户端实机看一次。
 
 ## 6. 排错
@@ -108,6 +109,7 @@ npx vitest run tests/messaging --maxWorkers=1
 | 报错 300301 | 元素 ID 重复。工具面板的 `element_id` 必须唯一且稳定 |
 | 报错 99992354 | 回复锚点不是原生 `om_` 消息 ID |
 | 工具面板不显示 | verbose 档位被解析为 off；多 agent 无默认 agent 时会走到这个分支 |
+| 步骤标题总是「执行命令」 | 模型没写 `title`；或这条命令刚被拦截过、处于 2 分钟放行窗口；或会话不是飞书 |
 | 插件检查提示需要能力同意 | 用 `plugins enable <id> --accept-capabilities`（注意不能在回合内） |
 | 改完代码没效果 | 只改了仓库没同步，或没有重载 |
 
