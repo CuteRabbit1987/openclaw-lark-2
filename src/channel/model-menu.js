@@ -45,6 +45,39 @@ exports.buildFeishuModelsProviderChannelData = void 0;
 function withFeishuButtons(buttons, buttonsPerRow) {
     return { feishu: { buttons, ...buttonsPerRow ? { buttonsPerRow } : {} } };
 }
+/**
+ * Command-carrying option value for a select. The card action handler turns
+ * `cmd:` options back into a synthetic user message, the same mechanism the
+ * button picker uses.
+ */
+const CMD_PREFIX = 'cmd:';
+/** Build a 2.0 card holding one dropdown. */
+function buildSelectCard(params) {
+    const { title, placeholder, options } = params;
+    if (!options.length)
+        return null;
+    return {
+        schema: '2.0',
+        config: { update_multi: true },
+        body: {
+            elements: [
+                { tag: 'markdown', content: title },
+                {
+                    tag: 'select_static',
+                    placeholder: { tag: 'plain_text', content: placeholder },
+                    options: options.map((option) => ({
+                        text: { tag: 'plain_text', content: option.label },
+                        value: CMD_PREFIX + option.prompt,
+                    })),
+                },
+            ],
+        },
+    };
+}
+/** Wrap a card into the channelData shape core expects. */
+function withFeishuCard(card) {
+    return card ? { feishu: { nativeCard: card } } : null;
+}
 /** The provider list, shared by the menu and provider hooks. */
 function buildProviderButtons(params) {
     const providers = Array.isArray(params?.providers) ? params.providers : [];
@@ -66,7 +99,13 @@ function buildProviderButtons(params) {
  */
 function buildFeishuModelsMenuChannelData(params) {
     const buttons = buildProviderButtons(params);
-    return buttons.length > 0 ? withFeishuButtons(buttons) : null;
+    if (buttons.length === 0)
+        return null;
+    return withFeishuCard(buildSelectCard({
+        title: '**选择提供商**',
+        placeholder: '提供商',
+        options: buttons.map((button) => ({ label: button.label, prompt: button.prompt })),
+    })) ?? withFeishuButtons(buttons);
 }
 exports.buildFeishuModelsMenuChannelData = buildFeishuModelsMenuChannelData;
 /** Alias of {@link buildFeishuModelsMenuChannelData} used by core's provider hook. */
@@ -134,7 +173,12 @@ function buildFeishuModelsListChannelData(params) {
         }
     }
     buttons.push({ label: '« Back', prompt: '/models providers' });
-    return withFeishuButtons(buttons, 1);
+    const card = buildSelectCard({
+        title: `**${provider}** · 选择模型`,
+        placeholder: '模型',
+        options: buttons.map((button) => ({ label: button.label, prompt: button.prompt })),
+    });
+    return withFeishuCard(card) ?? withFeishuButtons(buttons, 1);
 }
 exports.buildFeishuModelsListChannelData = buildFeishuModelsListChannelData;
 /**
@@ -144,3 +188,4 @@ function buildFeishuModelBrowseChannelData() {
     return withFeishuButtons([{ label: 'Browse providers', prompt: '/models providers' }], 1);
 }
 exports.buildFeishuModelBrowseChannelData = buildFeishuModelBrowseChannelData;
+exports.CMD_PREFIX = CMD_PREFIX;

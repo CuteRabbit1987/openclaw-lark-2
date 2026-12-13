@@ -62,6 +62,7 @@ const dedupe_key_1 = require("../messaging/inbound/dedupe-key.js");
 const lark_ticket_1 = require("../core/lark-ticket.js");
 const lark_logger_1 = require("../core/lark-logger.js");
 const ask_user_gateway_card_1 = require("../card/ask-user-gateway-card.js");
+const send_1 = require("../messaging/outbound/send.js");
 const synthetic_message_1 = require("../messaging/inbound/synthetic-message.js");
 const chat_info_cache_1 = require("../core/chat-info-cache.js");
 const message_lookup_1 = require("../messaging/shared/message-lookup.js");
@@ -604,11 +605,33 @@ function handleInjectPromptAction(ctx, data) {
     return { toast: { type: 'info', content: '收到，正在为你处理…' } };
 }
 async function handleCardActionEvent(ctx, data) {
+    // TEMP-CARD-ACTION-PROBE（确认回调形状后删除）：只记录动作结构与表单值。
+    try {
+        const probe = JSON.stringify(data?.action ?? null);
+        elog.info(`card-action-probe ${probe}`.slice(0, 1200));
+    }
+    catch { /* probe must never break the handler */ }
     try {
         // inject_prompt：通用「按钮点击 = 注入一条用户消息」机制（渠道内建，优先拦截）。
         const injectResult = handleInjectPromptAction(ctx, data);
         if (injectResult !== undefined)
             return injectResult;
+        // 模型选择器的下拉：选项值形如 `cmd:/model provider/model -s`，
+        // 复用按钮的注入路径，把选中项当作用户输入的命令执行。
+        {
+            const a = data?.action;
+            const option = typeof a?.option === 'string' ? a.option.trim() : '';
+            if (a?.tag === 'select_static' && option.startsWith('cmd:')) {
+                const prompt = option.slice(4).trim();
+                if (!prompt)
+                    return { toast: { type: 'error', content: '选项无效' } };
+                const patched = {
+                    ...data,
+                    action: { ...a, value: { action: 'inject_prompt', prompt } },
+                };
+                return handleInjectPromptAction(ctx, patched) ?? { toast: { type: 'info', content: `已选择：${prompt}` } };
+            }
+        }
         // Gateway ask_user：内置 ask_user 工具的选项按钮卡片
         const askGatewayResult = await (0, ask_user_gateway_card_1.handleAskUserQuestionAction)(data, ctx.cfg, ctx.accountId);
         if (askGatewayResult !== undefined)
