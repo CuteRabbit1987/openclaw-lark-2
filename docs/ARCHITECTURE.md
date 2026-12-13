@@ -15,7 +15,7 @@
 | `src/channel` | 通道适配层：连接（WebSocket/Webhook）、事件入口、账号生命周期 |
 | `src/card` | 交互式卡片：构造、流式更新、工具面板、思考面板、页脚 |
 | `src/messaging` | 消息收发：入站解析（文本/图片/文件/卡片）、出站投递、动作（置顶、表情等） |
-| `src/tools` | 飞书业务工具（文档、表格、日历、任务等，部分经 `lark-cli`） |
+| `src/tools` | 工具注册：`feishu_auth` 授权工具与辅助函数；飞书业务操作经 `lark-cli` 与 `skills/` 提供 |
 | `src/core` | 配置 schema、日志、安全告警、目标解析等基础能力 |
 | `src/larkcli` | `lark-cli` 封装 |
 | `src/commands` | 聊天内斜杠命令 |

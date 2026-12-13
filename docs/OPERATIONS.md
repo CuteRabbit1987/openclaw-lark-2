@@ -86,7 +86,9 @@ patch -p1 -R --dry-run -s -f < ...   # 反向预检：确认安装目录已含�
 
 **局部回退**：用备份覆盖被改的文件，再重载。
 
-**整体回退**：`scripts/lark2-switch/rollback.sh`。注意它会整份恢复切换前的 `openclaw.json`，连带撤掉 `streaming`、`replyMode`、`footer` 的配置。
+**整体回退**：`scripts/lark2-switch/rollback.sh`。它做的是**放弃本插件、退回官方 `@openclaw/feishu`**：整份恢复切换前的 `openclaw.json`（官方插件启用、`openclaw-lark-2` 停用），然后重启 Gateway，连带撤掉 `streaming`、`replyMode`、`footer` 等配置。
+
+只想撤销代码改动、继续用本插件时，不要用它：用备份覆盖被改文件再重载即可。
 
 ## 5. 测试
 
@@ -95,6 +97,7 @@ npx vitest run tests/card --maxWorkers=2
 npx vitest run tests/messaging --maxWorkers=1
 ```
 
+- 当前规模：`tests/card` 16 个文件、164 项；`tests/messaging` 27 个文件。
 - 两个目录**分开跑**。合并跑会超过本机命令的内存上限（约 800 MiB），报 `shared host exec memory budget was exceeded`。
 - `tests/card/tool-use-config.test.ts` 依赖本机会话库，偶发初始化超时，单独重跑即可。
 - 工具步骤标题相关的三个测试文件：`tests/card/tool-use-display.test.ts`（取值顺序、转发工具识别、截断、脱敏）、`exec-title-prompt.test.ts`（会话判定、开关）、`exec-title-gate.test.ts`（拦截与放行）。
