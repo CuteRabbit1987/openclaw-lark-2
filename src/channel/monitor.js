@@ -20,6 +20,7 @@ const channel_inbound_debounce_1 = require("openclaw/plugin-sdk/channel-inbound-
 const dedup_1 = require("../messaging/inbound/dedup.js");
 const debounce_1 = require("../messaging/inbound/debounce.js");
 const event_handlers_1 = require("./event-handlers.js");
+const slash_commands_1 = require("./slash-commands.js");
 const webhook_1 = require("./webhook.js");
 const ingress_1 = require("./ingress.js");
 const mlog = (0, lark_logger_1.larkLogger)('channel/monitor');
@@ -166,6 +167,12 @@ async function monitorSingleAccount(params) {
         }
         : undefined;
     try {
+        // Register the `/` command panel entries. Best-effort: a missing scope or
+        // an unreleased app version only logs, it must never block messaging.
+        void (0, slash_commands_1.syncSlashCommands)({
+            client: lark.sdk,
+            cfg: params.cfg,
+        }).catch((err) => log(`feishu[${accountId}]: slash command sync failed: ${String(err)}`));
         await lark.startWS({ handlers, abortSignal, wrapInvoke });
     }
     finally {
