@@ -24,6 +24,7 @@ const reasoning_utils_1 = require("./src/card/reasoning-utils.js");
 const streaming_card_controller_1 = require("./src/card/streaming-card-controller.js");
 const background_tool_notice_1 = require("./src/card/background-tool-notice.js");
 const exec_title_prompt_1 = require("./src/card/exec-title-prompt.js");
+const exec_title_gate_1 = require("./src/card/exec-title-gate.js");
 const log = (0, lark_logger_1.larkLogger)('plugin');
 // ---------------------------------------------------------------------------
 // Re-exports for external consumers
@@ -120,6 +121,21 @@ const plugin = {
         api.on('before_tool_call', (event, ctx) => {
             try {
                 const toolName = event?.toolName ?? '';
+                let gateCfg = api.config;
+                try {
+                    gateCfg = lark_client_1.LarkClient.runtime?.config?.current?.() ?? api.config;
+                }
+                catch {
+                    // runtime not ready: fall back to the registration-time config
+                }
+                const titleGate = (0, exec_title_gate_1.shouldBlockMissingTitle)({
+                    toolName,
+                    params: event?.params,
+                    sessionKey: ctx?.sessionKey,
+                    cfg: gateCfg,
+                });
+                if (titleGate)
+                    return titleGate;
                 (0, tool_use_trace_store_1.recordToolUseStart)({
                     sessionKey: ctx?.sessionKey,
                     toolName,
