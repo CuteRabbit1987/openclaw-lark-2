@@ -130,7 +130,7 @@ function buildModelCard(params) {
             })),
         }));
     }
-    elements.push({ tag: 'markdown', content: `**${provider}** · 选择模型` });
+    elements.push({ tag: 'markdown', content: `已选供应商：**${provider}**` });
     elements.push(selectElement({ placeholder: '选择模型', options }));
     return buildPickerCard({ title: '**切换模型**', elements });
 }
@@ -149,7 +149,8 @@ function buildDoneCard(params) {
             })),
         }));
     }
-    elements.push({ tag: 'markdown', content: `**${provider}** · 已选模型` });
+    elements.push({ tag: 'markdown', content: `已选供应商：**${provider}**` });
+    elements.push({ tag: 'markdown', content: `已选模型：**${model}**` });
     elements.push(selectElement({
         placeholder: '模型',
         locked: true,
