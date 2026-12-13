@@ -1,0 +1,125 @@
+# 开发运维手册
+
+## 1. 仓库与安装目录
+
+| | 路径 |
+|---|---|
+| 开发仓库 | `~/.openclaw/workspace/repos/openclaw-lark-2`（分支 `integrated`） |
+| 运行目录 | `~/.openclaw/extensions/openclaw-lark-2` |
+
+两者是**逐文件同步**，不是软链。改仓库代码不影响运行中的插件，必须复制过去再重载。
+
+同步清单（按改动范围取用）：
+
+```bash
+INST=~/.openclaw/extensions/openclaw-lark-2
+cp -p index.js openclaw.plugin.json "$INST"/
+cp -p src/card/*.js src/card/*.d.ts "$INST/src/card"/
+cp -p src/core/config-schema.js "$INST/src/core"/
+```
+
+同步前先备份目标文件：
+
+```bash
+B=~/.openclaw/workspace/scripts/lark2-switch/backup/$(date +%Y%m%d-%H%M%S)
+mkdir -p "$B/src/card"
+cp -p "$INST/src/card/xxx.js" "$B/src/card/"
+```
+
+## 2. 让改动生效
+
+```bash
+openclaw plugins reload openclaw-lark-2 --accept-capabilities --wait
+```
+
+三个必须知道的限制：
+
+1. **不能在 agent 回合进行中执行。** 本回合持有插件，drain 会等 60 秒后失败，报 `plugin admitted work did not settle within 60s`。
+2. `plugins enable` **不支持** `--wait`；`plugins reload` 支持。
+3. 改清单的 `contracts`（如新增 `conversationAccess`）需要能力同意，用 `--accept-capabilities`。未同意时 `openclaw plugins inspect` 会给出 WARN。
+
+### 在回合外执行的办法
+
+用 systemd 定时在本轮回复结束后跑：
+
+```bash
+systemd-run --user --collect --unit=my-reload-$(date +%s) --on-active=20 \
+  --setenv=PATH="/home/ubuntu/.openclaw/tmp/agent-cli:/usr/local/bin:/usr/bin:/bin" \
+  /home/ubuntu/.openclaw/workspace/scripts/lark2-switch/reload-lark2.sh \
+  /home/ubuntu/.openclaw/workspace/output/reload.log
+```
+
+`reload-lark2.sh` 会重试 6 次、每次间隔 30 秒。
+
+## 3. 本地补丁
+
+安装目录上的全部改动以补丁形式保存：
+
+```bash
+~/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch
+```
+
+重新生成（基线 `d9bab4a`，只收 `index.js`、`openclaw.plugin.json`、`src/`）：
+
+```bash
+cd ~/.openclaw/workspace/repos/openclaw-lark-2
+python3 - <<'PY'
+import subprocess
+files=subprocess.check_output(['git','diff','--name-only','d9bab4a','HEAD'],text=True).split()
+keep=[f for f in files if f=='index.js' or f=='openclaw.plugin.json' or f.startswith('src/')]
+open('/home/ubuntu/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch','wb').write(
+    subprocess.check_output(['git','diff','d9bab4a','HEAD','--']+keep))
+PY
+```
+
+应用与校验：
+
+```bash
+cd ~/.openclaw/extensions/openclaw-lark-2
+patch -p1 --dry-run -s -f < ~/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch
+patch -p1 -R --dry-run -s -f < ...   # 反向预检：确认安装目录已含全部补丁
+```
+
+重装或升级插件后，补丁要重新应用，然后重载。
+
+## 4. 回退
+
+**局部回退**：用备份覆盖被改的文件，再重载。
+
+**整体回退**：`scripts/lark2-switch/rollback.sh`。注意它会整份恢复切换前的 `openclaw.json`，连带撤掉 `streaming`、`replyMode`、`footer` 的配置。
+
+## 5. 测试
+
+```bash
+npx vitest run tests/card --maxWorkers=2
+npx vitest run tests/messaging --maxWorkers=1
+```
+
+- 两个目录**分开跑**。合并跑会超过本机命令的内存上限（约 800 MiB），报 `shared host exec memory budget was exceeded`。
+- `tests/card/tool-use-config.test.ts` 依赖本机会话库，偶发初始化超时，单独重跑即可。
+- 改动卡片逻辑时，除了跑测试，还要在飞书客户端实机看一次。
+
+## 6. 排错
+
+| 现象 | 原因与处理 |
+|---|---|
+| 卡片不更新、工具面板冻结 | 检查 `flush-controller` 的节流与序号是否冲突；看日志 `feishu/card/streaming` |
+| 报错 300305 | 卡片元素超限。看工具步骤元素预算是否生效 |
+| 报错 300301 | 元素 ID 重复。工具面板的 `element_id` 必须唯一且稳定 |
+| 报错 99992354 | 回复锚点不是原生 `om_` 消息 ID |
+| 工具面板不显示 | verbose 档位被解析为 off；多 agent 无默认 agent 时会走到这个分支 |
+| 插件检查提示需要能力同意 | 用 `plugins enable <id> --accept-capabilities`（注意不能在回合内） |
+| 改完代码没效果 | 只改了仓库没同步，或没有重载 |
+
+日志位置：
+
+- 进程日志：`journalctl --user -u openclaw-gateway`
+- 结构化日志：`~/.openclaw/logs/openclaw-YYYY-MM-DD.log`（插件日志也在这里，含 `tool-title-probe` 之类的调试行）
+
+## 7. 版本适配
+
+插件适配 OpenClaw 2026.8.1 及以上的 2.0 SDK。已知的兼容点：
+
+- 会话读取优先用异步接口 `getSessionEntryAsync`，同步读取已废弃
+- 插件 SDK 子路径可能随版本变动，调用点集中在 `src/core`，便于集中修改
+- 上游 API 变更时，先跑 `openclaw plugins inspect <id>` 看诊断，再看进程日志
