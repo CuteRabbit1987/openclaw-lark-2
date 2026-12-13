@@ -105,7 +105,7 @@ describe("tool-use step title", () => {
 
   it("truncates a long intent", () => {
     const s = step("exec", { title: "x".repeat(100), command: "ls" });
-    expect(s.title).toBe(`${"x".repeat(60)}… (7.0 s)`);
+    expect(s.title).toBe(`${"x".repeat(40)}… (7.0 s)`);
   });
 
   it("redacts secrets in the intent", () => {

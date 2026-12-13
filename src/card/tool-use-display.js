@@ -324,10 +324,10 @@ function formatToolStep(source, options) {
 }
 /**
  * Upper bound for a step headline. The model may write up to 120
- * characters (OpenClaw's exec `title` schema); longer lines wrap inside the
- * small panel text.
+ * characters (OpenClaw's exec `title` schema) and is asked for about 30 in the
+ * Feishu per-turn hint; a longer line would wrap inside the small panel text.
  */
-const STEP_INTENT_MAX_CHARS = 60;
+const STEP_INTENT_MAX_CHARS = 40;
 /**
  * The agent's own one-line reason for a tool call. Only exec carries one
  * (`title`, and in some setups `description`); it is optional and not

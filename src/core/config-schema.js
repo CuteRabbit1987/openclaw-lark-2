@@ -256,6 +256,10 @@ exports.FeishuAccountConfigSchema = zod_1.z.object({
     hideBackgroundToolNotices: zod_1.z.boolean().optional(),
     // Add a `Typing` reaction to doc-comment replies while the agent works.
     typingIndicator: zod_1.z.boolean().optional(),
+    // Inject a one-line system hint on every Feishu turn asking the model to
+    // fill the exec `title` argument (shown as the card's step headline).
+    // Default true; set false to stop the hint.
+    execTitlePrompt: zod_1.z.boolean().optional(),
     toolUseDisplay: zod_1.z
         .object({
         showFullPaths: zod_1.z.boolean().optional(),

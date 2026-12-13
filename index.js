@@ -23,6 +23,7 @@ const tool_use_trace_store_1 = require("./src/card/tool-use-trace-store.js");
 const reasoning_utils_1 = require("./src/card/reasoning-utils.js");
 const streaming_card_controller_1 = require("./src/card/streaming-card-controller.js");
 const background_tool_notice_1 = require("./src/card/background-tool-notice.js");
+const exec_title_prompt_1 = require("./src/card/exec-title-prompt.js");
 const log = (0, lark_logger_1.larkLogger)('plugin');
 // ---------------------------------------------------------------------------
 // Re-exports for external consumers
@@ -163,6 +164,20 @@ const plugin = {
                 log.warn(`reply_payload_sending hook error (ignored): ${err instanceof Error ? err.message : String(err)}`);
             }
             return undefined;
+        });
+        // Every Feishu turn gets one short system hint: an exec call must carry
+        // a title, because the card shows it as the step headline. Scoped to
+        // Feishu session keys only (subagent runs and other channels are left
+        // alone) and switchable with channels.feishu.execTitlePrompt=false.
+        api.on('before_prompt_build', (event, ctx) => {
+            let cfg = api.config;
+            try {
+                cfg = lark_client_1.LarkClient.runtime?.config?.current?.() ?? api.config;
+            }
+            catch {
+                // runtime not ready: fall back to the registration-time config
+            }
+            return (0, exec_title_prompt_1.buildExecTitlePromptResult)({ event, ctx, cfg });
         });
         api.on('after_tool_call', (event, ctx) => {
             try {

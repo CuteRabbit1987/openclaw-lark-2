@@ -14,6 +14,9 @@
   "contracts": {
     "tools": [
       "feishu_auth"
+    ],
+    "conversationAccess": [
+      "read"
     ]
   },
   "toolMetadata": {
