@@ -57,9 +57,50 @@ describe("tool-use step title", () => {
     expect(step(toolName, params as Params).title).toBe(`${expected} (7.0 s)`);
   });
 
-  it("keeps the tool name, spaced, for unmapped tools", () => {
-    expect(step("sessions_spawn", { task: "x" }).title).toBe("Sessions spawn (7.0 s)");
-    expect(step("unknown_tool", undefined).title).toBe("Unknown tool (7.0 s)");
+  it("shows a fixed Chinese headline for tools with no table entry", () => {
+    expect(step("unknown_tool", undefined).title).toBe("调用工具 (7.0 s)");
+    expect(step("", undefined).title).toBe("调用工具 (7.0 s)");
+  });
+
+  it.each([
+    ["tool_search", { query: "web search" }, "查找工具"],
+    ["ls", { path: "/home/u/notes" }, "列出目录"],
+    ["apply_patch", { file_path: "/home/u/notes/a.js" }, "编辑文件"],
+    ["sessions_spawn", { task: "研究行情" }, "运行子代理"],
+    ["message", { action: "send", message: "你好" }, "收发消息"],
+    ["progress_card", { markdown: "x" }, "更新进度卡"],
+    ["memory_search", { query: "上次的决定" }, "检索记忆"],
+  ])("maps the later core tool %s to a Chinese name", (toolName, params, expected) => {
+    expect(step(toolName, params as Params).title).toBe(`${expected} (7.0 s)`);
+  });
+
+  it("shows a forwarded call as the tool it reaches", () => {
+    const s = step("dispatch_action", {
+      id: "openclaw:core:web_search",
+      args: { query: "上证指数 12月7日" },
+    });
+    expect(s.title).toBe("联网搜索 (7.0 s)");
+    expect(s.detail).toBe("上证指数 12月7日");
+    expect(s.iconToken).toBe("search_outlined");
+  });
+
+  it("uses the forwarded exec title as the headline", () => {
+    const s = step("dispatch_action", {
+      id: "openclaw:core:exec",
+      args: { title: "查看目录", command: "ls" },
+    });
+    expect(s.title).toBe("查看目录 (7.0 s)");
+    expect(s.detail).toBe("ls");
+  });
+
+  it("shows a fixed Chinese headline when the forwarded tool has no table entry", () => {
+    expect(step("dispatch_action", { id: "some_unknown_tool", args: { a: 1 } }).title).toBe("调用工具 (7.0 s)");
+    expect(step("dispatch_action", { id: "some_unknown_tool" }).title).toBe("调用工具 (7.0 s)");
+  });
+
+  it("keeps the inner search word when the forwarded call has no args", () => {
+    const s = step("dispatch_action", { id: "openclaw:core:web_search" });
+    expect(s.title).toBe("联网搜索 (7.0 s)");
   });
 
   it("truncates a long intent", () => {

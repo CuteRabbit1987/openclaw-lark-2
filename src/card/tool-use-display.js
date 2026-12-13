@@ -125,6 +125,130 @@ const TOOL_DESCRIPTORS = [
         sanitizer: 'generic',
         paramKeys: ['target', 'subject', 'description'],
     },
+    // ---- OpenClaw core tools added after the original table ----
+    {
+        aliases: ['tool_search', 'tool_describe', 'catalog'],
+        iconToken: 'search_outlined',
+        title: 'Look up tool',
+        zhTitle: '查找工具',
+        sanitizer: 'generic',
+        detailFromParams: (params) => extractScalarText(params.query) ??
+            extractScalarText(params.id) ??
+            extractScalarText(params.name) ??
+            (Array.isArray(params.queries) ? extractScalarText(params.queries[0]?.query) : undefined),
+    },
+    {
+        aliases: ['apply_patch'],
+        iconToken: 'edit_outlined',
+        title: 'Edit',
+        zhTitle: '编辑文件',
+        sanitizer: 'path',
+        paramKeys: ['file_path', 'path', 'file'],
+    },
+    {
+        aliases: ['ls'],
+        iconToken: 'folder_outlined',
+        title: 'List directory',
+        zhTitle: '列出目录',
+        sanitizer: 'path',
+        paramKeys: ['path'],
+    },
+    {
+        aliases: ['sessions_spawn'],
+        iconToken: 'robot_outlined',
+        title: 'Run sub-agent',
+        zhTitle: '运行子代理',
+        sanitizer: 'generic',
+        paramKeys: ['task'],
+    },
+    {
+        aliases: ['sessions_create', 'sessions_send'],
+        iconToken: 'robot_outlined',
+        title: 'Agent session',
+        zhTitle: '代理会话',
+        sanitizer: 'generic',
+        paramKeys: ['message', 'task'],
+    },
+    {
+        aliases: ['sessions_list', 'sessions_search', 'sessions_history', 'conversations_list', 'conversations_turn'],
+        iconToken: 'doc-search_outlined',
+        title: 'Agent sessions',
+        zhTitle: '查询会话',
+        sanitizer: 'generic',
+        paramKeys: ['query'],
+    },
+    {
+        aliases: ['message'],
+        iconToken: 'chat_outlined',
+        title: 'Send message',
+        zhTitle: '收发消息',
+        sanitizer: 'generic',
+        paramKeys: ['message', 'text'],
+    },
+    {
+        aliases: ['process'],
+        iconToken: 'list-check_outlined',
+        title: 'Manage process',
+        zhTitle: '管理进程',
+        sanitizer: 'generic',
+        paramKeys: ['action'],
+    },
+    {
+        aliases: ['memory_search', 'memory_get', 'memory'],
+        iconToken: 'doc-search_outlined',
+        title: 'Recall memory',
+        zhTitle: '检索记忆',
+        sanitizer: 'generic',
+        paramKeys: ['query'],
+    },
+    {
+        aliases: ['automations'],
+        iconToken: 'calendar_outlined',
+        title: 'Automation',
+        zhTitle: '定时任务',
+        sanitizer: 'generic',
+        paramKeys: ['action'],
+    },
+    {
+        aliases: ['skills_read', 'skills_search', 'skill_workshop'],
+        iconToken: 'app-default_outlined',
+        title: 'Load skill',
+        zhTitle: '调用技能',
+        sanitizer: 'generic',
+        paramKeys: ['name', 'query'],
+    },
+    {
+        aliases: ['progress_card'],
+        iconToken: 'list-check_outlined',
+        title: 'Progress card',
+        zhTitle: '更新进度卡',
+        sanitizer: 'generic',
+        paramKeys: [],
+    },
+    {
+        aliases: ['openclaw'],
+        iconToken: 'setting_outlined',
+        title: 'System setup',
+        zhTitle: '系统设置',
+        sanitizer: 'generic',
+        paramKeys: ['message'],
+    },
+    {
+        aliases: ['tavily_search'],
+        iconToken: 'search_outlined',
+        title: 'Search web',
+        zhTitle: '联网搜索',
+        sanitizer: 'search',
+        paramKeys: ['query'],
+    },
+    {
+        aliases: ['tavily_extract', 'web_fetch'],
+        iconToken: 'language_outlined',
+        title: 'Fetch web page',
+        zhTitle: '抓取网页',
+        sanitizer: 'url',
+        paramKeys: ['url'],
+    },
 ];
 function normalizeToolUseDisplay(params) {
     const traceSteps = params.traceSteps ?? [];
@@ -147,10 +271,30 @@ function buildToolUseTitleSuffix(params) {
         en: `Show ${stepCount} step${stepCount === 1 ? '' : 's'}`,
     };
 }
-function toTraceSource(step) {
+/**
+ * `dispatch_action` only forwards to another tool (`id` is that tool's id,
+ * `args` its input), so the step is shown as the tool it reaches.
+ * Returns the forwarded (toolName, params) or undefined when it is not one.
+ */
+function resolveForwardedCall(toolName, params) {
+    if (!params || typeof params !== 'object')
+        return undefined;
+    if ((0, reasoning_utils_1.normalizeToolName)(toolName) !== 'dispatch_action')
+        return undefined;
+    const id = extractScalarText(params.id) ?? extractScalarText(params.name);
+    if (!id)
+        return undefined;
+    const inner = params.args;
     return {
-        toolName: step.toolName,
-        params: step.params,
+        toolName: id.split(':').pop(),
+        params: inner && typeof inner === 'object' ? inner : undefined,
+    };
+}
+function toTraceSource(step) {
+    const forwarded = resolveForwardedCall(step.toolName, step.params);
+    return {
+        toolName: forwarded?.toolName ?? step.toolName,
+        params: forwarded?.params ?? step.params,
         result: step.result,
         error: step.error,
         durationMs: step.durationMs,
@@ -507,11 +651,10 @@ function stripMarkdown(line) {
 function isNoiseLine(line) {
     return /^(?:completed|complete|done|success|succeeded|running|started|finished|ok)$/i.test(line);
 }
-function humanizeToolName(name) {
-    const cleaned = name.replace(/[-_]+/g, ' ').trim();
-    if (!cleaned)
-        return 'Tool';
-    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+/** Fixed headline for tools that are in no descriptor table entry. */
+const UNKNOWN_TOOL_TITLE = '调用工具';
+function humanizeToolName(_name) {
+    return UNKNOWN_TOOL_TITLE;
 }
 function formatDurationLabel(durationMs) {
     return durationMs < 1000 ? `${durationMs} ms` : `${(durationMs / 1000).toFixed(1)} s`;
