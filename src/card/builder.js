@@ -182,8 +182,7 @@ function formatReasoningDuration(ms) {
  * Format tool-use duration into a human-readable i18n pair.
  */
 function formatToolUseDuration(ms) {
-    const d = formatElapsed(ms);
-    return { zh: `执行耗时 ${d}`, en: `Tool use for ${d}` };
+    return { value: formatElapsed(ms) };
 }
 /**
  * Format milliseconds into a human-readable duration string.
@@ -315,7 +314,6 @@ function buildCardContent(state, data = {}) {
                 reasoningText: data.reasoningText,
                 showToolUse: data.showToolUse,
                 toolUseSteps: data.toolUseSteps,
-                toolUseTitleSuffix: data.toolUseTitleSuffix,
             });
         case 'complete':
             return buildCompleteCard({
@@ -325,7 +323,6 @@ function buildCardContent(state, data = {}) {
                 reasoningText: data.reasoningText,
                 reasoningElapsedMs: data.reasoningElapsedMs,
                 toolUseSteps: data.toolUseSteps,
-                toolUseTitleSuffix: data.toolUseTitleSuffix,
                 toolUseElapsedMs: data.toolUseElapsedMs,
                 showToolUse: data.showToolUse,
                 isAborted: data.isAborted,
@@ -354,14 +351,13 @@ function buildThinkingCard() {
     };
 }
 function buildStreamingCard(partialText, params = {}) {
-    const { showToolUse = true, toolUseSteps, toolUseTitleSuffix, reasoningText } = params;
+    const { showToolUse = true, toolUseSteps, reasoningText } = params;
     const elements = [];
     const hasToolUse = Boolean(toolUseSteps?.length);
     if (showToolUse) {
         elements.push(hasToolUse
             ? buildToolUsePanel({
                 toolUseSteps,
-                titleSuffix: toolUseTitleSuffix,
             })
             : buildStreamingToolUsePendingPanel());
     }
@@ -390,13 +386,12 @@ function buildStreamingCard(partialText, params = {}) {
     };
 }
 function buildCompleteCard(params) {
-    const { text, elapsedMs, isError, reasoningText, reasoningElapsedMs, toolUseSteps, toolUseTitleSuffix, toolUseElapsedMs, showToolUse = true, isAborted, footer, footerMetrics, } = params;
+    const { text, elapsedMs, isError, reasoningText, reasoningElapsedMs, toolUseSteps, toolUseElapsedMs, showToolUse = true, isAborted, footer, footerMetrics, } = params;
     const elements = [];
     if (showToolUse) {
         elements.push(buildToolUsePanel({
             toolUseSteps,
             toolUseElapsedMs,
-            titleSuffix: toolUseTitleSuffix,
         }));
     }
     // Collapsible reasoning panel (before main content)
@@ -415,14 +410,17 @@ function buildCompleteCard(params) {
                         zh_cn: `💭 ${zhLabel}`,
                         en_us: `💭 ${enLabel}`,
                     },
+                    text_size: 'notation',
+                    text_color: 'grey',
                 },
                 vertical_align: 'center',
                 icon: {
                     tag: 'standard_icon',
                     token: 'down-small-ccm_outlined',
+                    color: 'grey',
                     size: '16px 16px',
                 },
-                icon_position: 'follow_text',
+                icon_position: 'right',
                 icon_expanded_angle: -180,
             },
             border: { color: 'grey', corner_radius: '5px' },
@@ -844,13 +842,20 @@ function buildStreamingToolUsePendingPanel() {
     };
 }
 function buildToolUsePanel(params) {
-    const { toolUseSteps = [], toolUseElapsedMs, titleSuffix } = params;
+    const { toolUseSteps = [], toolUseElapsedMs } = params;
     const duration = toolUseElapsedMs ? formatToolUseDuration(toolUseElapsedMs) : null;
-    const zhTitleParts = [duration?.zh ?? '工具执行'];
-    const enTitleParts = [duration?.en ?? 'Tool use'];
-    if (titleSuffix) {
-        zhTitleParts.push(titleSuffix.zh);
-        enTitleParts.push(titleSuffix.en);
+    // Same wording as the streaming panel, so the header does not change
+    // shape when the turn finishes.
+    const zhTitleParts = ['工具执行'];
+    const enTitleParts = ['Tool use'];
+    const stepCount = toolUseSteps.length;
+    if (stepCount > 0) {
+        zhTitleParts.push(`${stepCount} 步`);
+        enTitleParts.push(`${stepCount} step${stepCount === 1 ? '' : 's'}`);
+    }
+    if (duration) {
+        zhTitleParts.push(duration.value);
+        enTitleParts.push(duration.value);
     }
     const stepElements = buildToolUseStepElementList(toolUseSteps);
     return {

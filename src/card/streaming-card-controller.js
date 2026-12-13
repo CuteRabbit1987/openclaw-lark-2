@@ -340,12 +340,6 @@ class StreamingCardController {
         }
         return this.toolUse.elapsedMs || Date.now() - this.toolUse.startedAt;
     }
-    computeToolUseTitleSuffix(display) {
-        if (!this.shouldDisplayToolUse)
-            return undefined;
-        const stepCount = display?.stepCount ?? 0;
-        return stepCount > 0 ? (0, tool_use_display_1.buildToolUseTitleSuffix)({ stepCount }) : undefined;
-    }
     // ------------------------------------------------------------------
     // Unified callback guard
     // ------------------------------------------------------------------
@@ -612,7 +606,6 @@ class StreamingCardController {
                     reasoningText: terminalContent.reasoningText,
                     reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
                     toolUseSteps: toolUseDisplay?.steps,
-                    toolUseTitleSuffix: this.computeToolUseTitleSuffix(toolUseDisplay),
                     toolUseElapsedMs: this.visibleToolUseElapsedMs,
                     showToolUse: this.deps.toolUseDisplay.showToolUse,
                     elapsedMs: this.elapsed(),
@@ -714,7 +707,6 @@ class StreamingCardController {
                     reasoningText: terminalContent.reasoningText,
                     reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
                     toolUseSteps: idleToolUseDisplay?.steps,
-                    toolUseTitleSuffix: this.computeToolUseTitleSuffix(idleToolUseDisplay),
                     toolUseElapsedMs: this.visibleToolUseElapsedMs,
                     showToolUse: this.deps.toolUseDisplay.showToolUse,
                     elapsedMs: this.elapsed(),
@@ -922,7 +914,6 @@ class StreamingCardController {
                 reasoningText: terminalContent.reasoningText,
                 reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
                 toolUseSteps: abortToolUseDisplay?.steps,
-                toolUseTitleSuffix: this.computeToolUseTitleSuffix(abortToolUseDisplay),
                 toolUseElapsedMs: this.visibleToolUseElapsedMs,
                 showToolUse: this.deps.toolUseDisplay.showToolUse,
                 elapsedMs,
@@ -1135,7 +1126,6 @@ class StreamingCardController {
                     text: this.reasoning.isReasoningPhase ? '' : resolvedText,
                     reasoningText: this.reasoning.isReasoningPhase ? this.reasoning.accumulatedReasoningText : undefined,
                     toolUseSteps: flushDisplay?.steps,
-                    toolUseTitleSuffix: this.computeToolUseTitleSuffix(flushDisplay),
                     showToolUse: this.deps.toolUseDisplay.showToolUse,
                 });
                 await (0, send_1.updateCardFeishu)({
