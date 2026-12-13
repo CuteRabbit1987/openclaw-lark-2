@@ -213,7 +213,10 @@ function buildButtonElement(button) {
             tag: 'button',
             text: { tag: 'plain_text', content: label },
             type: resolveFeishuButtonType(button.style),
-            value: { action: 'inject_prompt', prompt: action.prompt },
+            // Card 2.0 delivers a click through `behaviors`; the 1.x `value`
+            // field alone produces no callback, so the button would look live
+            // and do nothing.
+            behaviors: [{ type: 'callback', value: { action: 'inject_prompt', prompt: action.prompt } }],
         };
     }
     if (action.kind === 'url') {
@@ -396,7 +399,7 @@ function buildFeishuButtonsCard(params) {
             tag: 'button',
             text: { tag: 'plain_text', content: entry.label.trim() },
             type: 'default',
-            value: { action: 'inject_prompt', prompt: entry.prompt.trim() },
+            behaviors: [{ type: 'callback', value: { action: 'inject_prompt', prompt: entry.prompt.trim() } }],
         }));
     if (buttons.length === 0)
         return undefined;

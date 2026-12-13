@@ -105,7 +105,10 @@ describe("presentation → Feishu card", () => {
       ],
     });
     const [button] = buttonsOf(card);
-    expect(button?.value).toEqual({ action: "inject_prompt", prompt: "/verbose on" });
+    expect(button?.behaviors?.[0]).toEqual({
+      type: "callback",
+      value: { action: "inject_prompt", prompt: "/verbose on" },
+    });
     expect(button?.text.content).toBe("on");
   });
 
@@ -149,7 +152,7 @@ describe("presentation → Feishu card", () => {
     });
     const buttons = buttonsOf(card);
     expect(buttons).toHaveLength(2);
-    const values = buttons.map((button) => JSON.stringify(button.value ?? {}));
+    const values = buttons.map((button) => JSON.stringify(button.behaviors ?? {}));
     expect(values.some((value) => value.includes("/approve a1 allow-once"))).toBe(true);
     expect(values.some((value) => value.includes("/go"))).toBe(true);
   });
@@ -186,7 +189,7 @@ describe("presentation → Feishu card", () => {
         },
       ],
     });
-    const prompts = buttonsOf(card).map((button) => button.value?.prompt);
+    const prompts = buttonsOf(card).map((button) => button.behaviors?.[0]?.value?.prompt);
     expect(prompts).toEqual(["/pick a", "/pick b"]);
   });
 
@@ -288,7 +291,7 @@ describe("button card", () => {
       buttons: [{ label: "on", prompt: "/verbose on" }],
     });
     expect(firstElement(card, "markdown")?.content).toBe("Choose a mode");
-    expect(buttonsOf(card)[0]?.value).toEqual({
+    expect(buttonsOf(card)[0]?.behaviors?.[0]?.value).toEqual({
       action: "inject_prompt",
       prompt: "/verbose on",
     });
