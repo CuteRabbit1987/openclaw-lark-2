@@ -17,6 +17,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['skill'],
         iconToken: 'app-default_outlined',
         title: 'Load skill',
+        zhTitle: '调用技能',
         sanitizer: 'skill',
         paramKeys: ['skill', 'name'],
         summaryPatterns: [/^(?:load|use)\s+skill\s+(.+)$/i],
@@ -25,6 +26,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['read', 'open'],
         iconToken: 'file-link-text_outlined',
         title: 'Read',
+        zhTitle: '读取文件',
         sanitizer: 'path',
         paramKeys: ['file_path', 'path', 'file'],
         summaryPatterns: [/^(?:read|open)\s+(?:file\s+)?(.+)$/i],
@@ -34,6 +36,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['write', 'edit'],
         iconToken: 'edit_outlined',
         title: 'Edit',
+        zhTitle: '编辑文件',
         sanitizer: 'path',
         paramKeys: ['file_path', 'path', 'file'],
         summaryPatterns: [/^(?:edit|write)\s+(?:file\s+)?(.+)$/i],
@@ -43,6 +46,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['web_search', 'web-search', 'search'],
         iconToken: 'search_outlined',
         title: 'Search web',
+        zhTitle: '联网搜索',
         sanitizer: 'search',
         paramKeys: ['query', 'q'],
         summaryPatterns: [/^(?:search\s+(?:web\s+)?(?:for|about)|query)\s+(.+)$/i],
@@ -52,6 +56,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['web_fetch', 'web-fetch', 'fetch'],
         iconToken: 'language_outlined',
         title: 'Fetch web page',
+        zhTitle: '抓取网页',
         sanitizer: 'url',
         paramKeys: ['url'],
         summaryPatterns: [/^(?:fetch|open)\s+(?:web\s+page\s+)?(?:from\s+)?(.+)$/i],
@@ -61,6 +66,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['grep'],
         iconToken: 'doc-search_outlined',
         title: 'Search text',
+        zhTitle: '搜索文本',
         sanitizer: 'generic',
         detailFromParams: (params) => buildPatternDetail(params, { includeTarget: true }),
         summaryPatterns: [/^(?:search\s+text(?:\s+by\s+pattern)?|grep)\s+(.+)$/i],
@@ -69,6 +75,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['glob'],
         iconToken: 'folder_outlined',
         title: 'Search files',
+        zhTitle: '搜索文件',
         sanitizer: 'generic',
         paramKeys: ['pattern'],
         summaryPatterns: [/^(?:search\s+files(?:\s+by\s+pattern)?|glob)\s+(.+)$/i],
@@ -77,6 +84,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['exec', 'bash', 'command', 'run'],
         iconToken: 'setting_outlined',
         title: 'Run command',
+        zhTitle: '执行命令',
         sanitizer: 'command',
         paramKeys: ['description', 'command', 'script'],
         summaryPatterns: [/^(?:run|execute)\s+(?:command|script)?\s*(.+)$/i],
@@ -86,6 +94,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['browser', 'playwright', 'navigate'],
         iconToken: 'browser-mac_outlined',
         title: 'Browser',
+        zhTitle: '浏览器操作',
         sanitizer: 'url',
         paramKeys: ['url'],
         summaryPatterns: [/^(?:open|browse|visit|navigate\s+to)\s+(.+)$/i],
@@ -95,6 +104,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['agent', 'task', 'spawn'],
         iconToken: 'robot_outlined',
         title: 'Run sub-agent',
+        zhTitle: '运行子代理',
         sanitizer: 'generic',
         paramKeys: ['task', 'description', 'prompt'],
         summaryPatterns: [/^(?:run\s+sub-?agent|spawn\s+agent)\s+(.+)$/i],
@@ -103,6 +113,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['check', 'determine', 'verify'],
         iconToken: 'list-check_outlined',
         title: 'Check',
+        zhTitle: '检查',
         sanitizer: 'generic',
         paramKeys: ['target', 'subject', 'description'],
     },
@@ -110,6 +121,7 @@ const TOOL_DESCRIPTORS = [
         aliases: ['summarize', 'analyze', 'prepare'],
         iconToken: 'report_outlined',
         title: 'Analyze',
+        zhTitle: '分析',
         sanitizer: 'generic',
         paramKeys: ['target', 'subject', 'description'],
     },
@@ -147,11 +159,13 @@ function toTraceSource(step) {
 }
 function formatToolStep(source, options) {
     const descriptor = resolveToolDescriptor(source.toolName);
-    const rawDetail = (descriptor ? extractDetailFromParams(source.params, descriptor) : undefined) ??
+    const intentKey = intentSourceKey(source.params);
+    const rawDetail = (descriptor ? extractDetailFromParams(source.params, descriptor, intentKey) : undefined) ??
         (descriptor ? extractDetailFromSummary(source.summaryText, descriptor) : cleanupLine(source.summaryText ?? '')) ??
         undefined;
+    const intent = extractStepIntent(source.params);
     const detail = rawDetail ? sanitizeToolDetail(descriptor?.sanitizer ?? 'generic', rawDetail, options) : undefined;
-    const title = buildToolTitle(source, descriptor, rawDetail);
+    const title = buildToolTitle(source, descriptor, rawDetail, intent);
     const status = resolveStepStatus(source);
     const errorBlock = source.error ? buildErrorBlock(source.error, descriptor) : undefined;
     const resultBlock = !errorBlock && options.showResultDetails ? buildResultBlock(source, descriptor) : undefined;
@@ -164,10 +178,42 @@ function formatToolStep(source, options) {
         errorBlock,
     };
 }
-function buildToolTitle(source, descriptor, rawDetail) {
-    const baseTitle = descriptor?.title === 'Read' && rawDetail && isSkillPathValue(rawDetail)
-        ? 'Skill Read'
-        : (descriptor?.title ?? humanizeToolName(source.toolName ?? 'tool'));
+/**
+ * Upper bound for a step headline. The model may write up to 120
+ * characters (OpenClaw's exec `title` schema); longer lines wrap inside the
+ * small panel text.
+ */
+const STEP_INTENT_MAX_CHARS = 60;
+/**
+ * The agent's own one-line reason for a tool call. Only exec carries one
+ * (`title`, and in some setups `description`); it is optional and not
+ * redacted when stored, so callers must sanitize it before display.
+ */
+function extractStepIntent(params) {
+    if (!params)
+        return undefined;
+    for (const key of ['description', 'title']) {
+        const text = extractScalarText(params[key]);
+        if (!text)
+            continue;
+        // Generic cleanup on purpose: the command sanitizer would drop the
+        // left side of `A -> B` and shorten paths.
+        const cleaned = (0, reasoning_utils_1.redactInlineSecrets)(sanitizeGenericText(text));
+        return cleaned || undefined;
+    }
+    return undefined;
+}
+function truncateStepIntent(value) {
+    if (value.length <= STEP_INTENT_MAX_CHARS)
+        return value;
+    return `${value.slice(0, STEP_INTENT_MAX_CHARS)}…`;
+}
+function buildToolTitle(source, descriptor, rawDetail, intent) {
+    const baseTitle = intent
+        ? truncateStepIntent(intent)
+        : descriptor?.title === 'Read' && rawDetail && isSkillPathValue(rawDetail)
+            ? '读取技能'
+            : (descriptor?.zhTitle ?? humanizeToolName(source.toolName ?? 'tool'));
     const durationLabel = source.durationMs != null ? formatDurationLabel(source.durationMs) : undefined;
     return durationLabel ? `${baseTitle} (${durationLabel})` : baseTitle;
 }
@@ -175,16 +221,27 @@ function resolveToolDescriptor(toolName) {
     const normalizedName = (0, reasoning_utils_1.normalizeToolName)(toolName);
     return TOOL_DESCRIPTORS.find((descriptor) => descriptor.aliases.some((alias) => normalizedName === alias || normalizedName.startsWith(`${alias}_`) || normalizedName.startsWith(`${alias}-`)));
 }
-function extractDetailFromParams(params, descriptor) {
+function extractDetailFromParams(params, descriptor, skipKey) {
     if (!params)
         return undefined;
     if (descriptor.detailFromParams)
         return descriptor.detailFromParams(params);
     for (const key of descriptor.paramKeys ?? []) {
+        // An intent promoted to the headline must not repeat as the detail.
+        if (key === skipKey)
+            continue;
         const value = params[key];
         const text = extractScalarText(value);
         if (text)
             return text;
+    }
+    return undefined;
+}
+/** Which params key the headline intent came from, if any. */
+function intentSourceKey(params) {
+    for (const key of ['description', 'title']) {
+        if (extractScalarText(params?.[key]))
+            return key;
     }
     return undefined;
 }
