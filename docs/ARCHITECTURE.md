@@ -72,6 +72,26 @@
 
 限制：提示不等于保证；被拒的那次调用会在面板里显示为失败步骤；子代理会话和非飞书通道不适用。
 
+## 模型选择器
+
+`/models` 的提供商和模型都用**单个下拉框**呈现，两级在**同一张卡片**里完成：
+
+1. 提供商下拉，选中后卡片原地刷新：提供商下拉锁定并显示「已选供应商」，下方出现模型下拉
+2. 模型下拉选中后，两个下拉都锁定，卡片写上「已切换到 …」，同时执行切换
+
+实现要点：
+
+| 环节 | 做法 |
+|---|---|
+| 卡片下发 | `channelData.feishu.nativeCard` 可直接携带任意卡片 JSON |
+| 选项编码 | 值形如 `mp:provider:<id>`、`mp:model:<provider>/<model>`；分页与返回用 `cmd:<命令>` |
+| 选中回调 | `card.action.trigger` 的 `action.tag` 为 `select_static`，`action.option` 是选中值 |
+| 刷新卡片 | **必须把新卡片放进回调响应** `{ toast, card: { type: 'raw', data } }`；异步 patch 会被回调后的客户端重绘冲掉 |
+| 模型清单 | 读取运行时最新配置 `models.providers`，配置改动后新卡片立即反映 |
+| 实际切换 | 仍走核心命令 `/model <provider>/<model> -s`，结果以核心为准 |
+
+限制：已发出的卡片是快照，配置变化不会自动刷新，需要重新发 `/models`。
+
 ## 配置
 
 配置位于 `channels.feishu`，支持多账号（`accounts.<appId>` 覆盖）。常用项：

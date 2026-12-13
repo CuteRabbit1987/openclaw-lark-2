@@ -145,6 +145,8 @@ journalctl --user -u openclaw-gateway --since "5 min ago" | grep plugin-reload
 | 报错 300301 | 元素 ID 重复。工具面板的 `element_id` 必须唯一且稳定 |
 | 报错 99992354 | 回复锚点不是原生 `om_` 消息 ID |
 | 工具面板不显示 | verbose 档位被解析为 off；多 agent 无默认 agent 时会走到这个分支 |
+| 点了下拉/按钮卡片没反应 | 卡片回调是同步请求响应：更新卡片必须放在响应里返回，异步更新会被随后的重绘覆盖 |
+| 下拉框在旧卡片里不更新 | 卡片是发送时的快照，配置变了要重新发 `/models` |
 | 步骤标题总是「执行命令」 | 模型没写 `title`；或这条命令刚被拦截过、处于 2 分钟放行窗口；或会话不是飞书 |
 | 插件检查提示需要能力同意 | 用 `plugins enable <id> --accept-capabilities`（注意不能在回合内） |
 | 改完代码没效果 | 只改了仓库没同步，或没有重载 |

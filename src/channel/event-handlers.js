@@ -607,12 +607,6 @@ function handleInjectPromptAction(ctx, data) {
     return { toast: { type: 'info', content: '收到，正在为你处理…' } };
 }
 async function handleCardActionEvent(ctx, data) {
-    // TEMP-CARD-ACTION-PROBE（确认回调形状后删除）：只记录动作结构与表单值。
-    try {
-        const probe = JSON.stringify(data?.action ?? null);
-        elog.info(`card-action-probe ${probe}`.slice(0, 1200));
-    }
-    catch { /* probe must never break the handler */ }
     try {
         // inject_prompt：通用「按钮点击 = 注入一条用户消息」机制（渠道内建，优先拦截）。
         const injectResult = handleInjectPromptAction(ctx, data);
