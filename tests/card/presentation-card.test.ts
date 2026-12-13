@@ -135,7 +135,7 @@ describe("presentation → Feishu card", () => {
     expect(buttonsOf(card)).toHaveLength(0);
   });
 
-  it("renders opaque controls as text instead of guessing a behaviour", () => {
+  it("renders an approval decision as a button carrying the /approve command", () => {
     const card: Card = buildPresentationCard({
       blocks: [
         {
@@ -148,10 +148,29 @@ describe("presentation → Feishu card", () => {
       ],
     });
     const buttons = buttonsOf(card);
+    expect(buttons).toHaveLength(2);
+    const values = buttons.map((button) => JSON.stringify(button.value ?? {}));
+    expect(values.some((value) => value.includes("/approve a1 allow-once"))).toBe(true);
+    expect(values.some((value) => value.includes("/go"))).toBe(true);
+  });
+
+  it("renders unknown controls as text instead of guessing a behaviour", () => {
+    const card: Card = buildPresentationCard({
+      blocks: [
+        {
+          type: "buttons",
+          buttons: [
+            { label: "cb", action: { type: "callback", value: "x" } },
+            { label: "go", action: { type: "command", command: "/go" } },
+          ],
+        },
+      ],
+    });
+    const buttons = buttonsOf(card);
     expect(buttons).toHaveLength(1);
     expect(buttons[0]?.text.content).toBe("go");
     const markdown = elementsOf(card, "markdown");
-    expect(markdown.some((element) => element.content?.includes("- allow"))).toBe(true);
+    expect(markdown.some((element) => element.content?.includes("- cb"))).toBe(true);
   });
 
   it("renders a select block as a button row", () => {

@@ -153,6 +153,15 @@ function resolvePresentationButtonAction(button) {
         if (action.type === 'web-app' && typeof action.url === 'string' && action.url.trim()) {
             return { kind: 'url', url: action.url.trim() };
         }
+        // Approval decisions arrive as a typed action. Clicking one is exactly a
+        // reply with `/approve <id> <decision>`, so inject that command text: the
+        // click then travels the same command pipeline and carries the operator's
+        // own open_id as the sender, which is what approval custody checks use.
+        if (action.type === 'approval'
+            && typeof action.approvalId === 'string' && action.approvalId.trim()
+            && typeof action.decision === 'string' && action.decision.trim()) {
+            return { kind: 'inject', prompt: `/approve ${action.approvalId.trim()} ${action.decision.trim()}` };
+        }
         // approval / question / callback / model-picker carry transport data
         // addressed to a specific channel — never guess a behaviour here.
         return { kind: 'opaque' };
