@@ -103,7 +103,40 @@ npx vitest run tests/messaging --maxWorkers=1
 - 工具步骤标题相关的三个测试文件：`tests/card/tool-use-display.test.ts`（取值顺序、转发工具识别、截断、脱敏）、`exec-title-prompt.test.ts`（会话判定、开关）、`exec-title-gate.test.ts`（拦截与放行）。
 - 改动卡片逻辑时，除了跑测试，还要在飞书客户端实机看一次。
 
-## 6. 排错
+## 6. 验证改动是否生效
+
+改完代码、同步、重载之后，按这三步确认。不要只看「重载成功」，那只说明代码加载了，不说明行为符合预期。
+
+**第一步：确认重载换了新代码**
+
+```bash
+tail -5 ~/.openclaw/workspace/output/tool-title-plan/reload.log   # 或你指定的日志路径
+openclaw plugins inspect openclaw-lark-2                          # Status: enabled，无 WARN
+journalctl --user -u openclaw-gateway --since "5 min ago" | grep plugin-reload
+```
+
+重载日志里应出现 `Reloaded plugin "openclaw-lark-2" (generation N)`，N 比上一次大。
+
+**第二步：确认规则注入**
+
+注入的规则不会写进日志，只能间接确认。两种办法：
+
+1. **临时探针**：在 `onToolStart` 加一行日志，只记工具名、参数键名、`title` 长度，标注 `TEMP-TOOL-TITLE-PROBE`，确认后立刻撤销。不要记参数内容。
+2. **看行为**：故意发一次 exec 调用，如果第一次被拒、重试后补上标题，说明规则和拦截都在工作。
+
+**第三步：实机看卡片**
+
+在飞书里让我做一次命令行操作，展开工具面板：
+
+| 观察点 | 期望 |
+|---|---|
+| exec 步骤标题 | 意图描述，如「查看系统负载」 |
+| 非 exec 步骤 | 中文动作名，如「读取文件」「联网搜索」 |
+| 缺标题的调用 | 被拒绝一次，随后重试成功 |
+
+群聊和话题要单独验一次，会话键格式与私聊不同。
+
+## 7. 排错
 
 | 现象 | 原因与处理 |
 |---|---|
@@ -121,7 +154,7 @@ npx vitest run tests/messaging --maxWorkers=1
 - 进程日志：`journalctl --user -u openclaw-gateway`
 - 结构化日志：`~/.openclaw/logs/openclaw-YYYY-MM-DD.log`（插件日志也在这里，含 `tool-title-probe` 之类的调试行）
 
-## 7. 版本适配
+## 8. 版本适配
 
 插件适配 OpenClaw 2026.8.1 及以上的 2.0 SDK。已知的兼容点：
 
