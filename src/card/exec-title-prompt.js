@@ -20,7 +20,7 @@ exports.buildExecTitlePromptResult = buildExecTitlePromptResult;
  * Kept short on purpose: it is injected into every turn's system context, so
  * it must stay small and stable to remain cacheable.
  */
-exports.EXEC_TITLE_RULE = '调用 exec 必须填 title：一句中文说明目的，不写空泛词，不写密钥。';
+exports.EXEC_TITLE_RULE = '调用 exec 时必须填写 title 参数：用一句简短的中文说明这次操作的目的（不超过 30 字），不要写「执行命令」这类空泛的词，也不要在标题里写密钥。';
 /**
  * Feishu conversations are keyed `agent:<agentId>:feishu:<chatKind>:<id>`.
  * Subagent runs (`agent:<agentId>:subagent:<uuid>`) and other channels do not

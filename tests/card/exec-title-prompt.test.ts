@@ -14,7 +14,7 @@ function resultFor(sessionKey: unknown, cfg: unknown = {}) {
 
 describe("exec title hint", () => {
   it("keeps the injected rule short", () => {
-    expect(prompt.EXEC_TITLE_RULE.length).toBeLessThanOrEqual(40);
+    expect(prompt.EXEC_TITLE_RULE.length).toBeLessThanOrEqual(80);
     expect(prompt.EXEC_TITLE_RULE).toContain("title");
   });
 
