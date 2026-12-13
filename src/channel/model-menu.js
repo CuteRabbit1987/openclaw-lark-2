@@ -110,7 +110,11 @@ function buildFeishuModelsListChannelData(params) {
         const modelId = typeof model === 'string' ? model.trim() : '';
         if (!modelId)
             continue;
-        const qualified = modelId.includes('/') ? modelId : `${provider}/${modelId}`;
+        // A model id may itself contain slashes (e.g. a vendor/model pair under a
+        // gateway provider), so only skip the prefix when it is already there.
+        const qualified = modelId === provider || modelId.startsWith(`${provider}/`)
+            ? modelId
+            : `${provider}/${modelId}`;
         const displayLabel = modelNames?.get(qualified) ?? modelId;
         // Same comparison the Telegram picker uses: a provider-qualified
         // selection matches `provider/model`, a bare one matches `model`.

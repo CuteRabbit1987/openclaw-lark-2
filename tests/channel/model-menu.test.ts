@@ -65,6 +65,32 @@ describe("model picker → Feishu buttons", () => {
     expect(buttons[1]?.prompt).toBe("/model openai/gpt-5 -s");
   });
 
+  it("keeps a model id that contains slashes under its own provider", () => {
+    const channelData: ChannelData = buildFeishuModelsListChannelData({
+      provider: "magpie",
+      models: ["kiro/claude-opus-5.5", "claude-sonnet-4"],
+      currentModel: "magpie/kiro/claude-opus-5.5",
+      currentPage: 1,
+      totalPages: 1,
+      pageSize: 8,
+    });
+    const buttons = buttonsOf(channelData);
+    expect(buttons[0]?.prompt).toBe("/model magpie/kiro/claude-opus-5.5 -s");
+    expect(buttons[0]?.label).toBe("kiro/claude-opus-5.5 ✓");
+    expect(buttons[1]?.prompt).toBe("/model magpie/claude-sonnet-4 -s");
+  });
+
+  it("does not double the provider of an already qualified model", () => {
+    const channelData: ChannelData = buildFeishuModelsListChannelData({
+      provider: "openai",
+      models: ["openai/gpt-5"],
+      currentPage: 1,
+      totalPages: 1,
+      pageSize: 8,
+    });
+    expect(buttonsOf(channelData)[0]?.prompt).toBe("/model openai/gpt-5 -s");
+  });
+
   it("paginates and offers a way back to the provider list", () => {
     const channelData: ChannelData = buildFeishuModelsListChannelData({
       provider: "openai",
