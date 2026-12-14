@@ -18,6 +18,7 @@ exports.ensureStreamingCardForSession = ensureStreamingCardForSession;
 exports.noteMessageToolSend = noteMessageToolSend;
 exports.hasActiveStreamingCard = hasActiveStreamingCard;
 exports.ANSWER_MOVED_NOTICE = void 0;
+exports.EMPTY_REPLY_ERROR_TEXT = void 0;
 const promises_1 = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -54,6 +55,12 @@ function hasActiveStreamingCard(sessionKey) {
 }
 /** Text left in the streaming card when its answer is moved below a message-tool send. */
 exports.ANSWER_MOVED_NOTICE = '本轮回复已完成。';
+/**
+ * Shown when a turn finishes without any content. Core records the underlying
+ * model error on the transcript but never forwards it to channels, so the card
+ * names the likely causes and offers a retry instead of pretending success.
+ */
+exports.EMPTY_REPLY_ERROR_TEXT = '**Error**: 模型没有返回任何内容。通常是额度用尽、鉴权失效或被限流，点下面的「重试」再试一次。';
 /**
  * Record that the message tool delivered into the chat of the turn running
  * in `sessionKey`. At turn end that controller posts its answer as a new
@@ -753,10 +760,21 @@ class StreamingCardController {
         const idleEffectiveCardId = this.cardKit.cardKitCardId ?? this.cardKit.originalCardKitCardId;
         // Resolve the terminal text up front so a failure anywhere below can
         // still fall back to a plain-text delivery instead of losing the reply.
-        const isNoReplyLeak = !this.text.completedText && reply_runtime_1.SILENT_REPLY_TOKEN.startsWith(this.text.accumulatedText.trim());
+        // Guard on a non-empty accumulated text: every string starts with the
+        // empty string, so the bare prefix check classified a completely empty
+        // reply as an intentional "NO_REPLY" silence.
+        const isNoReplyLeak = !this.text.completedText
+            && Boolean(this.text.accumulatedText.trim())
+            && reply_runtime_1.SILENT_REPLY_TOKEN.startsWith(this.text.accumulatedText.trim());
         const displayText = this.text.completedText || (isNoReplyLeak ? '' : this.text.accumulatedText) || reply_dispatcher_types_1.EMPTY_REPLY_FALLBACK_TEXT;
-        if (!this.text.completedText && !this.text.accumulatedText) {
-            log.warn('reply completed without visible text, using empty-reply fallback');
+        // A reply that finishes with nothing at all almost always means the model
+        // call died (quota, auth, rate limit) — core reports the failure on the
+        // transcript but does not pass it to channels. Rendering "Done." for that
+        // hides the failure and leaves the user no way back, so treat it as an
+        // error card: it can be retried.
+        const emptyReply = !isNoReplyLeak && !this.text.completedText.trim() && !this.text.accumulatedText.trim();
+        if (emptyReply) {
+            log.warn('reply completed without visible text, rendering an error card with retry');
         }
         let fallbackText = displayText;
         try {
@@ -796,13 +814,18 @@ class StreamingCardController {
                 // Build within Feishu's hard limits (200 elements / 30KB) instead
                 // of sending an oversized card that the API rejects outright.
                 const { card: completeCard, truncatedText: cardTruncated } = (0, builder_1.buildBoundedCompleteCard)({
-                    text: answerMoved ? exports.ANSWER_MOVED_NOTICE : terminalContent.text,
+                    text: answerMoved
+                        ? exports.ANSWER_MOVED_NOTICE
+                        : emptyReply
+                            ? exports.EMPTY_REPLY_ERROR_TEXT
+                            : terminalContent.text,
                     reasoningText: terminalContent.reasoningText,
                     reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
                     toolUseSteps: idleToolUseDisplay?.steps,
                     toolUseElapsedMs: this.visibleToolUseElapsedMs,
                     showToolUse: this.deps.toolUseDisplay.showToolUse,
                     elapsedMs: this.elapsed(),
+                    isError: emptyReply,
                     footer: this.deps.resolvedFooter,
                     footerMetrics,
                 });
