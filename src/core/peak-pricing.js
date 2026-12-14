@@ -46,12 +46,10 @@ exports.PEAK_VENDORS = [
 function resolvePeakVendors(provider) {
     const id = typeof provider === 'string' ? provider.trim().toLowerCase() : '';
     if (!id)
-        return [];
-    if (id === 'deepseek')
-        return [exports.PEAK_VENDORS[0]];
-    if (id === 'ollama' || id === 'ollama-cloud' || id === 'ollama_cloud')
-        return [exports.PEAK_VENDORS[1]];
-    return [];
+        return exports.PEAK_VENDORS;
+    // The markers are informational: show both sellers' current window and let
+    // the reader compare them, regardless of which one serves this reply.
+    return exports.PEAK_VENDORS;
 }
 /** Beijing calendar parts for an instant, plus weekday and minutes-of-day. */
 function beijingParts(now) {
@@ -98,30 +96,27 @@ function isChineseMakeupWorkday(dateKey) {
  * Returns `undefined` for a vendor we cannot judge (no rules, no holidays data).
  */
 function isPeak(vendor, now) {
-    const parts = beijingParts(now);
-    const weekend = parts.weekday === 0 || parts.weekday === 6;
-    let workingDay;
-    let minutes = parts.minutes;
     if (vendor.utcBased) {
-        // Ollama publishes UTC windows, but its "weekday" is the calendar day the
-        // caller lives in: for a Beijing user Monday 20:00-23:59 and Tuesday
-        // 00:00-02:00 are the same shift, and both bill at peak. Reading weekday
-        // from UTC would drop that Tuesday-after-midnight tail.
-        workingDay = !weekend;
-        minutes = (parts.minutes - BEIJING_OFFSET_MIN + 1440) % 1440;
+        // Ollama publishes its window in UTC, so judge the instant in UTC — no
+        // conversion at all. Beijing 20:00-02:00 is the same span seen from +8,
+        // not a window that wraps the local midnight.
+        const utcWeekday = now.getUTCDay();
+        const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+        if (utcWeekday === 0 || utcWeekday === 6)
+            return false;
+        return vendor.windows.some(([start, end]) => utcMinutes >= start && utcMinutes < end);
     }
-    else {
-        workingDay = !weekend;
-        if (vendor.skipChineseHolidays) {
-            if (isChineseHoliday(parts.dateKey))
-                workingDay = false;
-            else if (isChineseMakeupWorkday(parts.dateKey))
-                workingDay = true;
-        }
+    const parts = beijingParts(now);
+    let workingDay = parts.weekday !== 0 && parts.weekday !== 6;
+    if (vendor.skipChineseHolidays) {
+        if (isChineseHoliday(parts.dateKey))
+            workingDay = false;
+        else if (isChineseMakeupWorkday(parts.dateKey))
+            workingDay = true;
     }
     if (!workingDay)
         return false;
-    return vendor.windows.some(([start, end]) => minutes >= start && minutes < end);
+    return vendor.windows.some(([start, end]) => parts.minutes >= start && parts.minutes < end);
 }
 /**
  * Peak / off-peak markers for the vendors that bill the running model.
