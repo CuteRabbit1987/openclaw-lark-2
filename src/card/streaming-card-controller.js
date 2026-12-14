@@ -324,7 +324,7 @@ class StreamingCardController {
      * full window from first response to last.
      */
     computeGenerationStats(callUsage) {
-        const segments = this.generation.segments;
+        const segments = this.generation?.segments;
         if (!segments || segments.length === 0)
             return {};
         // When the transcript gives each call's request time, use it: the channel
@@ -557,15 +557,26 @@ class StreamingCardController {
                 const modelCfg = this.resolveModelConfig(msg.provider, msg.model);
                 metrics.thinkingSupported = modelCfg ? modelCfg.reasoning === true : undefined;
                 metrics.thinkingLevel = this.readThinkingLevel(db, sessionKey);
-                // Latency and throughput are measured from the stream itself;
-                // the transcript only supplies each call's token count.
-                Object.assign(metrics, this.computeGenerationStats(callUsage));
+                // Latency and throughput are an optional extra: they read the
+                // stream and must never take the rest of the footer down with
+                // them. A failure here omits two numbers, nothing else.
+                try {
+                    Object.assign(metrics, this.computeGenerationStats(callUsage));
+                }
+                catch (err) {
+                    log.warn('generation stats unavailable, footer keeps the rest', { error: String(err) });
+                }
                 if (this.deps.resolvedFooter?.quota && (0, quota_1.isMinimaxProvider)(msg.provider)) {
-                    metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
-                        provider: msg.provider,
-                        cfg: this.deps.cfg,
-                        ttlMs: this.deps.resolvedFooter.quotaTtlMs,
-                    });
+                    try {
+                        metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
+                            provider: msg.provider,
+                            cfg: this.deps.cfg,
+                            ttlMs: this.deps.resolvedFooter.quotaTtlMs,
+                        });
+                    }
+                    catch (err) {
+                        log.warn('plan quota lookup failed, footer keeps the rest', { error: String(err) });
+                    }
                 }
                 log.debug('footer metrics lookup: aggregated run usage from transcript sqlite', {
                     sessionKey: this.deps.sessionKey,
