@@ -26,6 +26,7 @@ const reply_runtime_1 = require("openclaw/plugin-sdk/reply-runtime");
 const api_error_1 = require("../core/api-error.js");
 const lark_logger_1 = require("../core/lark-logger.js");
 const lark_client_1 = require("../core/lark-client.js");
+const quota_1 = require("../core/quota.js");
 const shutdown_hooks_1 = require("../core/shutdown-hooks.js");
 const send_1 = require("../messaging/outbound/send.js");
 const builder_1 = require("./builder.js");
@@ -266,6 +267,18 @@ class StreamingCardController {
                 const ctxWindow = this.resolveContextWindow(msg.provider, msg.model);
                 if (ctxWindow != null)
                     metrics.contextTokens = ctxWindow;
+                // Thinking capability comes from the model catalog, never from
+                // the provider name; the level lives in the session entry.
+                const modelCfg = this.resolveModelConfig(msg.provider, msg.model);
+                metrics.thinkingSupported = modelCfg ? modelCfg.reasoning === true : undefined;
+                metrics.thinkingLevel = this.readThinkingLevel(db, sessionKey);
+                if (this.deps.resolvedFooter?.quota && (0, quota_1.isMinimaxProvider)(msg.provider)) {
+                    metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
+                        provider: msg.provider,
+                        cfg: this.deps.cfg,
+                        ttlMs: this.deps.resolvedFooter.quotaTtlMs,
+                    });
+                }
                 log.debug('footer metrics lookup: aggregated run usage from transcript sqlite', {
                     sessionKey: this.deps.sessionKey,
                     agentId,
@@ -284,6 +297,31 @@ class StreamingCardController {
         }
     }
     /** Resolve a model's context window from cfg.models.providers. */
+    readThinkingLevel(db, sessionKey) {
+        try {
+            const row = db.prepare('SELECT entry_json FROM session_nodes WHERE lower(session_key) = ? LIMIT 1').get(sessionKey);
+            if (!row?.entry_json)
+                return undefined;
+            const entry = JSON.parse(row.entry_json);
+            return typeof entry?.thinkingLevel === 'string' ? entry.thinkingLevel : undefined;
+        }
+        catch {
+            return undefined;
+        }
+    }
+    /** Resolve a model's catalog entry (used for the reasoning capability). */
+    resolveModelConfig(provider, model) {
+        try {
+            const providers = this.deps.cfg?.models?.providers ?? {};
+            const pcfg = providers[provider];
+            if (!pcfg || !Array.isArray(pcfg.models))
+                return undefined;
+            return pcfg.models.find((m) => m && m.id === model);
+        }
+        catch {
+            return undefined;
+        }
+    }
     resolveContextWindow(provider, model) {
         try {
             const providers = this.deps.cfg?.models?.providers ?? {};

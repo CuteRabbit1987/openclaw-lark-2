@@ -225,6 +225,8 @@ function formatFooterRuntimeSegments(params) {
     const primaryEn = [];
     const detailZh = [];
     const detailEn = [];
+    const modelZh = [];
+    const modelEn = [];
     // --- Primary line: status, elapsed, model ---
     if (footer?.status) {
         if (isError) {
@@ -248,6 +250,17 @@ function formatFooterRuntimeSegments(params) {
         primaryZh.push(`耗时 ${d}`);
         primaryEn.push(`Elapsed ${d}`);
     }
+    // The turn's own spend belongs on the summary line, where it is read.
+    if (footer?.cost && typeof metrics?.costTotal === 'number') {
+        const cost = metrics.costTotal;
+        const cny = footer?.costCurrency === 'CNY';
+        const rate = typeof footer?.costRate === 'number' && footer.costRate > 0 ? footer.costRate : 7.2;
+        const value = cny ? cost * rate : cost;
+        const symbol = cny ? '¥' : '$';
+        const label = value < 0.01 ? `${symbol}${value.toFixed(4)}` : value < 1 ? `${symbol}${value.toFixed(3)}` : `${symbol}${value.toFixed(2)}`;
+        primaryZh.push(label);
+        primaryEn.push(label);
+    }
     // The provider belongs with the model, not next to it: `minimax` alone said
     // nothing, `minimax/deepseek-flash` says which route produced this reply.
     {
@@ -261,8 +274,37 @@ function formatFooterRuntimeSegments(params) {
         else
             label = modelPart || providerPart;
         if (label) {
-            primaryZh.push(label);
-            primaryEn.push(label);
+            modelZh.push(label);
+            modelEn.push(label);
+        }
+    }
+    // Thinking: the capability is a per-model catalog flag, the level is the
+    // session's own setting.
+    if (footer?.thinking && metrics) {
+        const level = typeof metrics.thinkingLevel === 'string' ? metrics.thinkingLevel.trim() : '';
+        if (metrics.thinkingSupported === true) {
+            if (level) {
+                modelZh.push(`思考 ${level}`);
+                modelEn.push(`Thinking ${level}`);
+            }
+        }
+        else if (metrics.thinkingSupported === false) {
+            modelZh.push('思考 不支持');
+            modelEn.push('Thinking unsupported');
+        }
+    }
+    // Plan quota: percentages still available in each window.
+    if (footer?.quota && metrics?.quota) {
+        const five = typeof metrics.quota.fiveHour === 'number' ? Math.round(metrics.quota.fiveHour) : undefined;
+        const week = typeof metrics.quota.weekly === 'number' ? Math.round(metrics.quota.weekly) : undefined;
+        const parts = [];
+        if (five !== undefined)
+            parts.push(`5h ${five}%`);
+        if (week !== undefined)
+            parts.push(`周 ${week}%`);
+        if (parts.length > 0) {
+            modelZh.push(`套餐剩余 ${parts.join(' / ')}`);
+            modelEn.push(`Quota left ${parts.join(' / ')}`);
         }
     }
     // --- Detail line: tokens, cache, context ---
@@ -309,17 +351,7 @@ function formatFooterRuntimeSegments(params) {
             detailEn.push(`Context ${compactNumber(total)}/${compactNumber(ctx)} (${pctLabel})`);
         }
     }
-    if (footer?.cost && typeof metrics?.costTotal === 'number') {
-        const cost = metrics.costTotal;
-        const cny = footer?.costCurrency === 'CNY';
-        const rate = typeof footer?.costRate === 'number' && footer.costRate > 0 ? footer.costRate : 7.2;
-        const value = cny ? cost * rate : cost;
-        const symbol = cny ? '¥' : '$';
-        const label = value < 0.01 ? `${symbol}${value.toFixed(4)}` : value < 1 ? `${symbol}${value.toFixed(3)}` : `${symbol}${value.toFixed(2)}`;
-        detailZh.push(label);
-        detailEn.push(label);
-    }
-    return { primaryZh, primaryEn, detailZh, detailEn };
+    return { primaryZh, primaryEn, detailZh, detailEn, modelZh, modelEn };
 }
 // ---------------------------------------------------------------------------
 // buildCardContent
@@ -463,9 +495,10 @@ function buildCompleteCard(params) {
         tag: 'markdown',
         content: (0, markdown_style_1.optimizeMarkdownStyle)(text),
     });
-    // Footer meta-info: split into two lines for readability.
-    // Line 1 (primary): status · elapsed · model
-    // Line 2 (detail):  tokens · cache · context
+    // Footer meta-info: three lines, each answering a different question.
+    // Line 1: status (only when abnormal) · calls · elapsed · cost
+    // Line 2: fresh input · output · cache · context
+    // Line 3: model · thinking · plan quota
     const fp = formatFooterRuntimeSegments({
         footer,
         metrics: footerMetrics,
@@ -482,6 +515,10 @@ function buildCompleteCard(params) {
     if (fp.detailZh.length > 0) {
         footerZhLines.push(fp.detailZh.join(' · '));
         footerEnLines.push(fp.detailEn.join(' · '));
+    }
+    if (fp.modelZh?.length > 0) {
+        footerZhLines.push(fp.modelZh.join(' · '));
+        footerEnLines.push(fp.modelEn.join(' · '));
     }
     if (footerZhLines.length > 0) {
         elements.push(...buildFooter(footerZhLines.join('\n'), footerEnLines.join('\n'), isError));

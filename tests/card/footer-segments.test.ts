@@ -14,9 +14,12 @@ const FOOTER = {
   cost: true,
   costCurrency: "CNY",
   costRate: 7.0,
+  thinking: true,
+  quota: true,
+  quotaTtlMs: 60000,
 };
 
-/** One turn = three model calls; only the sums belong in the footer. */
+/** One turn = three model calls; the sums describe the turn. */
 const TURN_METRICS = {
   inputTokens: 1034,
   outputTokens: 1200,
@@ -28,92 +31,99 @@ const TURN_METRICS = {
   costTotal: 0.004123,
   model: "deepseek-flash",
   provider: "minimax",
+  thinkingSupported: true,
+  thinkingLevel: "medium",
+  quota: { fiveHour: 72, weekly: 90 },
 };
 
+const render = (metrics: Record<string, unknown>, overrides: Record<string, unknown> = {}) =>
+  formatFooterRuntimeSegments({
+    footer: FOOTER,
+    metrics,
+    elapsedMs: 12300,
+    isError: false,
+    isAborted: false,
+    ...overrides,
+  });
+
 describe("footer runtime segments", () => {
-  it("reports the whole turn, with only fresh input behind ↑", () => {
-    const { detailZh, primaryZh } = formatFooterRuntimeSegments({
-      footer: FOOTER,
-      metrics: TURN_METRICS,
-      elapsedMs: 12300,
-      isError: false,
-      isAborted: false,
-    });
-    // ↑ is the turn's fresh input (1034); the cached 134k lives in the cache
-    // segment instead of inflating the arrow.
+  it("lays the turn out across three lines", () => {
+    const { primaryZh, detailZh, modelZh } = render(TURN_METRICS);
+    expect(primaryZh).toEqual(["3 次调用", "耗时 12.3s", "¥0.029"]);
+    // ↑ only carries fresh input: the cached 134k is spelled out separately.
     expect(detailZh).toEqual([
       "入 1.0k 出 1.2k",
       "缓存 134k/135k (99.2%)",
       "上下文 135k/512k (26.5%)",
-      "¥0.029",
     ]);
-    expect(primaryZh[0]).toBe("3 次调用");
-    expect(primaryZh).toContain("minimax/deepseek-flash");
+    expect(modelZh).toEqual([
+      "minimax/deepseek-flash",
+      "思考 medium",
+      "套餐剩余 5h 72% / 周 90%",
+    ]);
   });
 
   it("stays quiet when the reply simply completed", () => {
-    const { primaryZh } = formatFooterRuntimeSegments({
-      footer: FOOTER,
-      metrics: TURN_METRICS,
-      elapsedMs: 12300,
-      isError: false,
-      isAborted: false,
-    });
-    expect(primaryZh.some((part: string) => part.includes("已完成"))).toBe(false);
+    const { primaryZh } = render(TURN_METRICS);
+    expect(primaryZh.some((part: string) => part.includes("完成"))).toBe(false);
   });
 
   it("prefixes the status only for error and abort", () => {
-    const errored = formatFooterRuntimeSegments({
-      footer: FOOTER,
-      metrics: TURN_METRICS,
-      elapsedMs: 900,
-      isError: true,
-      isAborted: false,
-    });
-    expect(errored.primaryZh[0]).toBe("⚠ 出错");
+    expect(render(TURN_METRICS, { isError: true }).primaryZh[0]).toBe("⚠ 出错");
+    expect(render(TURN_METRICS, { isAborted: true }).primaryZh[0]).toBe("⏹ 已停止");
+  });
 
-    const aborted = formatFooterRuntimeSegments({
-      footer: FOOTER,
-      metrics: TURN_METRICS,
-      elapsedMs: 900,
-      isError: false,
-      isAborted: true,
+  it("reads thinking support from the model, not the provider", () => {
+    const unsupported = render({
+      ...TURN_METRICS,
+      provider: "deepseek",
+      model: "deepseek-flash",
+      thinkingSupported: false,
+      thinkingLevel: "off",
+      quota: undefined,
     });
-    expect(aborted.primaryZh[0]).toBe("⏹ 已停止");
+    expect(unsupported.modelZh).toEqual(["deepseek/deepseek-flash", "思考 不支持"]);
+
+    const supported = render({ ...TURN_METRICS, provider: "magpie", model: "kiro/claude-opus-5.5", thinkingLevel: "high", quota: undefined });
+    expect(supported.modelZh).toEqual(["magpie/kiro/claude-opus-5.5", "思考 high"]);
+  });
+
+  it("omits the quota segment when the lookup produced nothing", () => {
+    const { modelZh } = render({ ...TURN_METRICS, quota: undefined });
+    expect(modelZh).toEqual(["minimax/deepseek-flash", "思考 medium"]);
+  });
+
+  it("shows whichever quota window the provider reported", () => {
+    const weeklyOnly = render({ ...TURN_METRICS, quota: { weekly: 90 } });
+    expect(weeklyOnly.modelZh[2]).toBe("套餐剩余 周 90%");
   });
 
   it("mentions cache writes only when the turn wrote cache", () => {
-    const { detailZh } = formatFooterRuntimeSegments({
-      footer: FOOTER,
-      metrics: { ...TURN_METRICS, cacheWrite: 3200 },
-      elapsedMs: 1000,
-      isError: false,
-      isAborted: false,
-    });
-    // 134016 / (134016 + 3200 + 1034) = 96.9% — the write shows up as a lower rate.
+    const { detailZh } = render({ ...TURN_METRICS, cacheWrite: 3200 });
     expect(detailZh.some((part: string) => part.includes("缓存 134k/138k (96.9%)"))).toBe(true);
   });
 
   it("switches the cost back to USD when asked", () => {
-    const { detailZh } = formatFooterRuntimeSegments({
+    const { primaryZh } = formatFooterRuntimeSegments({
       footer: { ...FOOTER, costCurrency: "USD" },
       metrics: TURN_METRICS,
       elapsedMs: 1000,
       isError: false,
       isAborted: false,
     });
-    expect(detailZh).toContain("$0.0041");
+    expect(primaryZh).toContain("$0.0041");
   });
 
   it("honours the per-item switches", () => {
-    const { detailZh, primaryZh } = formatFooterRuntimeSegments({
-      footer: { ...FOOTER, tokens: false, cache: false, context: false, cost: false, model: false, provider: false, elapsed: false },
+    const { primaryZh, detailZh, modelZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, tokens: false, cache: false, context: false, cost: false, model: false, provider: false, elapsed: false, thinking: false, quota: false },
       metrics: TURN_METRICS,
       elapsedMs: 12300,
       isError: false,
       isAborted: false,
     });
-    expect(detailZh).toEqual([]);
     expect(primaryZh).toEqual([]);
+    expect(detailZh).toEqual([]);
+    expect(modelZh).toEqual([]);
   });
 });

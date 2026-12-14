@@ -31,6 +31,9 @@ exports.DEFAULT_FOOTER_CONFIG = {
     cost: true,
     costCurrency: 'CNY',
     costRate: 7.0,
+    thinking: true,
+    quota: true,
+    quotaTtlMs: 60000,
 };
 // ---------------------------------------------------------------------------
 // Resolver
@@ -55,5 +58,8 @@ function resolveFooterConfig(cfg) {
         cost: cfg.cost ?? exports.DEFAULT_FOOTER_CONFIG.cost,
         costCurrency: cfg.costCurrency ?? exports.DEFAULT_FOOTER_CONFIG.costCurrency,
         costRate: cfg.costRate ?? exports.DEFAULT_FOOTER_CONFIG.costRate,
+        thinking: cfg.thinking ?? exports.DEFAULT_FOOTER_CONFIG.thinking,
+        quota: cfg.quota ?? exports.DEFAULT_FOOTER_CONFIG.quota,
+        quotaTtlMs: cfg.quotaTtlMs ?? exports.DEFAULT_FOOTER_CONFIG.quotaTtlMs,
     };
 }
