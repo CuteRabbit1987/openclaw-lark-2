@@ -463,13 +463,38 @@ class StreamingCardController {
                     else
                         byRun.set(rid, [ev]);
                 }
+                // Prefer a run that started with this turn: a long session keeps
+                // its biggest run in the same table, and picking by size alone
+                // reported an old turn's tokens as this one's.
+                const startedAt = (bucket) => {
+                    let first = Number.POSITIVE_INFINITY;
+                    for (const ev of bucket) {
+                        const ts = ev?.message?.timestamp;
+                        if (typeof ts === 'number' && ts < first)
+                            first = ts;
+                    }
+                    return first;
+                };
+                const thisTurn = this.dispatchStartTime - 5_000;
                 let events;
                 for (const bucket of byRun.values()) {
+                    const first = startedAt(bucket);
+                    if (first < thisTurn)
+                        continue;
                     if (!events || bucket.length > events.length)
                         events = bucket;
                 }
+                if (!events) {
+                    // No run began with this turn (a resumed or late turn): fall back
+                    // to the newest run, which is the one that just wrote.
+                    for (const bucket of byRun.values()) {
+                        if (!events || startedAt(bucket) > startedAt(events))
+                            events = bucket;
+                    }
+                }
                 if (!events || events.length === 0)
                     return undefined;
+                const runId = events[0]?.message?.__openclaw?.runId;
                 let inputSum = 0;
                 let outputSum = 0;
                 let cacheReadSum = 0;
