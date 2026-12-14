@@ -77,6 +77,23 @@ function formatModelErrorText(error) {
 }
 exports.formatModelErrorText = formatModelErrorText;
 /**
+ * Compose the text of a failed turn.
+ *
+ * Anything the model managed to say before dying is kept above the reason; when
+ * the text already *is* the provider's message (core sometimes copies it in) it
+ * is not repeated.
+ */
+function buildFailureText(error, existingText) {
+    const reason = (0, exports.formatModelErrorText)(error);
+    const text = typeof existingText === 'string' ? existingText.trim() : '';
+    if (!text || text === exports.EMPTY_REPLY_FALLBACK_TEXT)
+        return reason;
+    if (error && typeof error.message === 'string' && text.includes(error.message.trim()))
+        return text;
+    return `${text}\n\n---\n${reason}`;
+}
+exports.buildFailureText = buildFailureText;
+/**
  * Record that the message tool delivered into the chat of the turn running
  * in `sessionKey`. At turn end that controller posts its answer as a new
  * card at the bottom, after the sent messages. Never throws.
@@ -356,7 +373,8 @@ class StreamingCardController {
      * recent entries count: an old error from yesterday must not be blamed for
      * today's empty reply.
      */
-    async getLastModelError(maxAgeMs = 10 * 60_000) {
+    async getLastModelError(opts = {}) {
+        const { maxAgeMs = 10 * 60_000, minTimestamp = 0 } = opts;
         try {
             if (!lark_client_1.LarkClient.runtime)
                 return undefined;
@@ -369,7 +387,7 @@ class StreamingCardController {
                 if (!window)
                     return undefined;
                 const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%errorMessage%' ORDER BY rowid DESC LIMIT 10").all(window.session_id);
-                const cutoff = Date.now() - maxAgeMs;
+                const cutoff = Math.max(minTimestamp, Date.now() - maxAgeMs);
                 for (const row of rows) {
                     try {
                         const message = JSON.parse(row.event_json)?.message ?? {};
@@ -838,17 +856,21 @@ class StreamingCardController {
             && Boolean(this.text.accumulatedText.trim())
             && reply_runtime_1.SILENT_REPLY_TOKEN.startsWith(this.text.accumulatedText.trim());
         const displayText = this.text.completedText || (isNoReplyLeak ? '' : this.text.accumulatedText) || reply_dispatcher_types_1.EMPTY_REPLY_FALLBACK_TEXT;
-        // A reply that finishes with nothing at all almost always means the model
-        // call died (quota, auth, rate limit) — core reports the failure on the
-        // transcript but does not pass it to channels. Rendering "Done." for that
-        // hides the failure and leaves the user no way back, so treat it as an
-        // error card: it can be retried.
+        // Core records a failed model call on the transcript but does not pass it
+        // to channels, so the turn can look like an ordinary completion — sometimes
+        // with the provider's message copied into the text, sometimes with nothing
+        // at all. An error dated inside this turn is the reliable signal; a reply
+        // with no text at all is the fallback when nothing was recorded.
+        const modelError = await this.getLastModelError({ minTimestamp: this.dispatchStartTime });
         const emptyReply = !isNoReplyLeak && !this.text.completedText.trim() && !this.text.accumulatedText.trim();
-        if (emptyReply) {
-            log.warn('reply completed without visible text, rendering an error card with retry');
+        const failedTurn = Boolean(modelError) || emptyReply;
+        if (failedTurn) {
+            log.warn('reply ended in failure, rendering an error card with retry', {
+                hasError: Boolean(modelError),
+                emptyReply,
+                errorCode: modelError?.code,
+            });
         }
-        // Only pay for the lookup when we are about to show a failure.
-        const modelError = emptyReply ? await this.getLastModelError() : undefined;
         let fallbackText = displayText;
         try {
             if (this.cardKit.cardMessageId) {
@@ -889,8 +911,8 @@ class StreamingCardController {
                 const { card: completeCard, truncatedText: cardTruncated } = (0, builder_1.buildBoundedCompleteCard)({
                     text: answerMoved
                         ? exports.ANSWER_MOVED_NOTICE
-                        : emptyReply
-                            ? (0, exports.formatModelErrorText)(modelError)
+                        : failedTurn
+                            ? buildFailureText(modelError, terminalContent.text)
                             : terminalContent.text,
                     reasoningText: terminalContent.reasoningText,
                     reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
@@ -898,7 +920,7 @@ class StreamingCardController {
                     toolUseElapsedMs: this.visibleToolUseElapsedMs,
                     showToolUse: this.deps.toolUseDisplay.showToolUse,
                     elapsedMs: this.elapsed(),
-                    isError: emptyReply,
+                    isError: failedTurn,
                     footer: this.deps.resolvedFooter,
                     footerMetrics,
                 });

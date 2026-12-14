@@ -37,6 +37,8 @@ function makeController() {
   controller.cardKit.cardKitSequence = 10;
   controller.phase = "streaming";
   controller.markFullyComplete();
+  // Never touch the real transcript database from a unit test.
+  controller.getLastModelError = async () => undefined;
   return controller;
 }
 
@@ -78,6 +80,24 @@ describe("empty reply handling", () => {
     const serialized = JSON.stringify(update.mock.calls[0]?.[0]?.card);
     expect(serialized).toContain("OpenCode Go subscription ended");
     expect(serialized).toContain("retry_turn");
+  });
+
+  it("marks a turn as failed when the transcript recorded an error inside it", async () => {
+    const update = vi.spyOn(cardkit, "updateCardKitCard").mockResolvedValue(undefined);
+    const controller = makeController();
+    // The provider's text arrived as ordinary content: still a failure.
+    controller.text.completedText = "403 Your OpenCode Go subscription ended.";
+    controller.getLastModelError = async () => ({
+      code: "403",
+      type: "permission_error",
+      message: "403 Your OpenCode Go subscription ended.",
+    });
+
+    await controller.onIdle();
+
+    const serialized = JSON.stringify(update.mock.calls[0]?.[0]?.card);
+    expect(serialized).toContain("retry_turn");
+    expect(serialized).toContain("OpenCode Go subscription ended");
   });
 
   it("still marks a real answer as a normal card", async () => {
