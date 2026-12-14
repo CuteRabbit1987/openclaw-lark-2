@@ -882,11 +882,12 @@ class StreamingCardController {
         // Timing comes before the display gate: a hidden tool panel must not
         // stop the turn from being measured.
         if (phase === 'start') {
-            // The model answered with a tool call: that counts as its first (and
-            // last) response for this call, so the tool's own run time is never
-            // charged to model latency.
-            this.noteStreamEvent();
+            // A tool call closes whatever this call streamed, but it does not open
+            // a segment: doing so measured the wait until the tool *executed* —
+            // model time plus core preparation — and averaged it in as a first
+            // token, which is how a turn with 14 calls reported 21 segments.
             this.closeGenerationSegment();
+            this.generation.lastEventAt = Date.now();
         }
         else if (phase === 'end' || phase === 'result' || phase === 'error') {
             // The next model call goes out now, as far as this side can tell.

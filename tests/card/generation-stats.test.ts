@@ -111,3 +111,20 @@ describe("pairing segments with calls", () => {
     expect(stats.tokensPerSec).toBeCloseTo(50, 5);
   });
 });
+
+describe("tool calls and segments", () => {
+  it("does not open a segment when a call only asks for a tool", () => {
+    const c = makeController();
+    c.noteStreamEvent(40, 1_500);
+    c.noteStreamEvent(300, 2_500);
+    c.closeGenerationSegment();          // answered, then called a tool
+    c.closeGenerationSegment();          // tool start: nothing new to measure
+    const stats = c.computeGenerationStats([
+      { output: 200, reasoning: 0, start: 1_200 },
+      { output: 90, reasoning: 0, start: 20_000 },
+    ]);
+    // One segment, one wait: the turn is not diluted by an unmeasureable call.
+    expect(stats.latencyMs).toBe(300);
+    expect(stats.tokensPerSec).toBeCloseTo(200, 5);
+  });
+});
