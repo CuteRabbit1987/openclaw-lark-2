@@ -181,3 +181,17 @@ describe("footer metrics gate", () => {
     expect(controller.needsFooterMetrics()).toBe(false);
   });
 });
+
+describe("footer peak marker without a price", () => {
+  it("still shows the window when the provider recorded no cost", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, peak: true },
+      metrics: { ...TURN_METRICS, provider: "open-design", model: "deepseek-v4.1-flash", costTotal: undefined },
+      elapsedMs: 12300,
+      isError: false,
+      isAborted: false,
+    });
+    expect(primaryZh.some((part: string) => part.startsWith("\u00a5"))).toBe(false);
+    expect(primaryZh.some((part: string) => /^DeepSeek (\u5cf0|\u8c37) \/ Ollama (\u5cf0|\u8c37)$/.test(part))).toBe(true);
+  });
+});

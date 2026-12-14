@@ -264,6 +264,18 @@ function formatFooterRuntimeSegments(params) {
         primaryZh.push(`耗时 ${d}`);
         primaryEn.push(`Elapsed ${d}`);
     }
+    // Time-based pricing marks say *when* the reply ran, not what it cost, so
+    // they are computed independently: a provider with no price table records a
+    // zero cost, and nesting these under the cost hid them exactly when the user
+    // most wanted to know which billing window the turn landed in.
+    // It stays in the cost group for the switches (turning cost off turns this off
+    // too), but not for the data: a missing price must not hide the window.
+    let peakLabel = '';
+    if (footer?.cost !== false && footer?.peak !== false) {
+        const marks = (0, peak_pricing_1.describePeakState)();
+        if (marks.length > 0)
+            peakLabel = marks.map((m) => `${m.label} ${m.peak ? '峰' : '谷'}`).join(' / ');
+    }
     // The turn's own spend belongs on the summary line, where it is read.
     if (footer?.cost && typeof metrics?.costTotal === 'number') {
         const cost = metrics.costTotal;
@@ -274,15 +286,10 @@ function formatFooterRuntimeSegments(params) {
         const label = value < 0.01 ? `${symbol}${value.toFixed(4)}` : value < 1 ? `${symbol}${value.toFixed(3)}` : `${symbol}${value.toFixed(2)}`;
         primaryZh.push(label);
         primaryEn.push(label);
-        // Time-based pricing: only the vendors that actually bill this model.
-        if (footer?.peak !== false) {
-            const marks = (0, peak_pricing_1.describePeakState)();
-            if (marks.length > 0) {
-                const zh = marks.map((m) => `${m.label} ${m.peak ? '峰' : '谷'}`).join(' / ');
-                primaryZh.push(zh);
-                primaryEn.push(zh);
-            }
-        }
+    }
+    if (peakLabel) {
+        primaryZh.push(peakLabel);
+        primaryEn.push(peakLabel);
     }
     // The provider belongs with the model, not next to it: `minimax` alone said
     // nothing, `minimax/deepseek-flash` says which route produced this reply.
