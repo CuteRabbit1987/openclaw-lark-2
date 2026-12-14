@@ -206,16 +206,6 @@ function formatElapsed(ms) {
     return seconds < 60 ? `${seconds.toFixed(1)}s` : `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
 }
 /**
- * Time to first token. Two decimals below a second so a fast local model does
- * not collapse into "0.0s", one above so the line stays short.
- */
-function formatLatency(ms) {
-    const seconds = ms / 1000;
-    if (seconds < 1)
-        return `${seconds.toFixed(2)}s`;
-    return seconds < 60 ? `${seconds.toFixed(1)}s` : `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
-}
-/**
  * Build footer meta-info: notation-sized text with i18n support.
  * Error text is rendered in red; normal text uses default grey (notation).
  */
@@ -251,10 +241,6 @@ function formatFooterRuntimeSegments(params) {
     const detailEn = [];
     const modelZh = [];
     const modelEn = [];
-    // Line four: what surrounds the turn — plan quota and the billing window.
-    // Neither is the turn's own doing, so they sit below the model.
-    const ambientZh = [];
-    const ambientEn = [];
     // --- Primary line: status, elapsed, model ---
     if (footer?.status) {
         if (isError) {
@@ -278,6 +264,18 @@ function formatFooterRuntimeSegments(params) {
         primaryZh.push(`耗时 ${d}`);
         primaryEn.push(`Elapsed ${d}`);
     }
+    // Time-based pricing marks say *when* the reply ran, not what it cost, so
+    // they are computed independently: a provider with no price table records a
+    // zero cost, and nesting these under the cost hid them exactly when the user
+    // most wanted to know which billing window the turn landed in.
+    // It stays in the cost group for the switches (turning cost off turns this off
+    // too), but not for the data: a missing price must not hide the window.
+    let peakLabel = '';
+    if (footer?.cost !== false && footer?.peak !== false) {
+        const marks = (0, peak_pricing_1.describePeakState)();
+        if (marks.length > 0)
+            peakLabel = marks.map((m) => `${m.label} ${m.peak ? '峰' : '谷'}`).join(' / ');
+    }
     // The turn's own spend belongs on the summary line, where it is read.
     if (footer?.cost && typeof metrics?.costTotal === 'number') {
         const cost = metrics.costTotal;
@@ -289,20 +287,9 @@ function formatFooterRuntimeSegments(params) {
         primaryZh.push(label);
         primaryEn.push(label);
     }
-    // Latency and speed close the summary line: they describe the reply the way
-    // cost does, and the far right is where the eye finishes reading.
-    {
-        const parts = [];
-        if (footer?.latency && typeof metrics?.latencyMs === 'number' && metrics.latencyMs >= 0) {
-            parts.push(`延时 ${formatLatency(metrics.latencyMs)}`);
-        }
-        if (footer?.speed && typeof metrics?.tokensPerSec === 'number' && metrics.tokensPerSec > 0) {
-            parts.push(`速率 ${Math.round(metrics.tokensPerSec)} /s`);
-        }
-        if (parts.length > 0) {
-            primaryZh.push(parts.join(' · '));
-            primaryEn.push(parts.join(' · '));
-        }
+    if (peakLabel) {
+        primaryZh.push(peakLabel);
+        primaryEn.push(peakLabel);
     }
     // The provider belongs with the model, not next to it: `minimax` alone said
     // nothing, `minimax/deepseek-flash` says which route produced this reply.
@@ -346,20 +333,8 @@ function formatFooterRuntimeSegments(params) {
         if (week !== undefined)
             parts.push(`周 ${week}%`);
         if (parts.length > 0) {
-            ambientZh.push(`套餐剩余 ${parts.join(' / ')}`);
-            ambientEn.push(`Quota left ${parts.join(' / ')}`);
-        }
-    }
-    // Time-based pricing marks say *when* the reply ran, not what it cost, so
-    // they are computed independently of the price data: a provider with no
-    // price table records a zero cost, and tying these to it hid the window
-    // exactly when the user most wanted to know which one applied.
-    if (footer?.peak !== false) {
-        const marks = (0, peak_pricing_1.describePeakState)();
-        if (marks.length > 0) {
-            const peakLabel = marks.map((m) => `${m.label} ${m.peak ? '峰' : '谷'}`).join(' / ');
-            ambientZh.push(peakLabel);
-            ambientEn.push(peakLabel);
+            modelZh.push(`套餐剩余 ${parts.join(' / ')}`);
+            modelEn.push(`Quota left ${parts.join(' / ')}`);
         }
     }
     // --- Detail line: tokens, cache, context ---
@@ -406,7 +381,7 @@ function formatFooterRuntimeSegments(params) {
             detailEn.push(`Context ${compactNumber(total)}/${compactNumber(ctx)} (${pctLabel})`);
         }
     }
-    return { primaryZh, primaryEn, detailZh, detailEn, modelZh, modelEn, ambientZh, ambientEn };
+    return { primaryZh, primaryEn, detailZh, detailEn, modelZh, modelEn };
 }
 // ---------------------------------------------------------------------------
 // buildCardContent
@@ -564,11 +539,10 @@ function buildCompleteCard(params) {
         tag: 'markdown',
         content: (0, markdown_style_1.optimizeMarkdownStyle)(text),
     });
-    // Footer meta-info: four lines, each answering a different question.
-    // Line 1: status (only when abnormal) · calls · elapsed · cost · latency · speed
+    // Footer meta-info: three lines, each answering a different question.
+    // Line 1: status (only when abnormal) · calls · elapsed · cost
     // Line 2: fresh input · output · cache · context
-    // Line 3: model · thinking
-    // Line 4: plan quota · billing window
+    // Line 3: model · thinking · plan quota
     const fp = formatFooterRuntimeSegments({
         footer,
         metrics: footerMetrics,
@@ -589,10 +563,6 @@ function buildCompleteCard(params) {
     if (fp.modelZh?.length > 0) {
         footerZhLines.push(fp.modelZh.join(' · '));
         footerEnLines.push(fp.modelEn.join(' · '));
-    }
-    if (fp.ambientZh?.length > 0) {
-        footerZhLines.push(fp.ambientZh.join(' · '));
-        footerEnLines.push(fp.ambientEn.join(' · '));
     }
     if (footerZhLines.length > 0) {
         elements.push(...buildFooter(footerZhLines.join('\n'), footerEnLines.join('\n'), isError));

@@ -94,38 +94,6 @@ function buildFailureText(error, existingText) {
 }
 exports.buildFailureText = buildFailureText;
 /**
- * Per-call request times, only when they can only mean one thing.
- *
- * A single mismatched pairing used to report a four-minute "delay" for a turn of
- * a few seconds, so a pairing is rejected unless every stamp is a real number,
- * advances call by call, and sits just before its own call's first token.
- */
-function usageStarts(segments, usage) {
-    const calls = (Array.isArray(usage) ? usage : [])
-        .map((u, index) => ({ start: u?.start, index }))
-        .filter((c) => typeof c.start === 'number' && Number.isFinite(c.start))
-        .sort((a, b) => a.start - b.start);
-    if (calls.length === 0)
-        return undefined;
-    // Pair by time, not by index: a call that emitted only tool arguments leaves
-    // no segment, so the counts need not match. Each segment takes the latest
-    // request that could have produced it.
-    const paired = [];
-    let j = -1;
-    for (const segment of segments) {
-        while (j + 1 < calls.length && calls[j + 1].start <= segment.first)
-            j += 1;
-        const call = j >= 0 ? calls[j] : undefined;
-        // A request more than a quarter of an hour before its own answer is a
-        // pairing error, not a slow model.
-        if (!call || segment.first - call.start > 15 * 60_000)
-            return undefined;
-        paired.push(call);
-    }
-    return paired;
-}
-
-/**
  * Decide whether the turn that just ended actually failed.
  *
  * Only the *newest* assistant entry counts. A call that errored and was retried
@@ -265,146 +233,10 @@ class StreamingCardController {
     cardCreationPromise = null;
     disposeShutdownHook = null;
     dispatchStartTime = Date.now();
-    // ---- Stream timing (latency / throughput) ----
-    // One "segment" is one model call, from its first response of any kind —
-    // a thinking token, a tool call or answer text — to its last. A tool call or
-    // a shrinking stream closes it, so a turn that loops through tools is
-    // measured call by call instead of as one long blur.
-    generation = {
-        segments: [],
-        current: null,
-        /** When the next model call's request went out, as far as the channel can tell. */
-        nextStart: null,
-        boundary: true,
-        /** The most recent sign of life from the run; the closest proxy for "request sent". */
-        lastEventAt: null,
-    };
     // ---- Injected dependencies ----
     deps;
     elapsed() {
         return Date.now() - this.dispatchStartTime;
-    }
-    /**
-     * Record a sign of life from the model — a thinking token, a tool call or an
-     * answer chunk — and open a segment if this is the call's first one.
-     */
-    noteStreamEvent(chars, now = Date.now()) {
-        const gen = this.generation;
-        const size = Number.isFinite(chars) ? Math.max(0, chars) : 0;
-        if (!gen.current || gen.boundary) {
-            // The request itself is invisible here. The first call starts with the
-            // turn; later ones start once the run shows life again after the tool.
-            const start = typeof gen.nextStart === 'number'
-                ? gen.nextStart
-                : (gen.lastEventAt ?? this.dispatchStartTime);
-            gen.segments.push({ start, first: now, last: now, chunks: 1, chars: size });
-            gen.current = gen.segments[gen.segments.length - 1];
-            gen.boundary = false;
-            gen.lastEventAt = now;
-            return;
-        }
-        gen.current.last = now;
-        gen.current.chunks += 1;
-        // Partial text is cumulative, so the largest length is the call's output.
-        gen.current.chars = Math.max(gen.current.chars ?? 0, size);
-        gen.lastEventAt = now;
-    }
-    /** A tool call (or a new message) ends the current model call's text. */
-    closeGenerationSegment() {
-        this.generation.current = null;
-        this.generation.boundary = true;
-    }
-    /**
-     * Average wait for a model call's first response, and tokens per second over
-     * the time that call spent producing them.
-     *
-     * A call's first response can be a thinking token, a tool call or answer
-     * text, so latency ends there and never includes a tool's own run time.
-     * Speed counts every token the call emitted, thinking included, over the
-     * full window from first response to last.
-     */
-    computeGenerationStats(callUsage) {
-        const segments = this.generation?.segments;
-        if (!segments || segments.length === 0)
-            return {};
-        // When the transcript gives each call's request time, use it: the channel
-        // cannot see the request go out, and its own anchor drags queueing and
-        // context assembly into what is supposed to be a model measurement.
-        const anchored = usageStarts(segments, callUsage);
-        // A call's output cannot end after the next request went out: the tail a
-        // card finish adds would otherwise inflate the window and understate speed.
-        if (anchored) {
-            segments.forEach((s, i) => {
-                const bound = anchored[i + 1]?.start;
-                if (typeof bound === 'number' && bound > s.first && bound < s.last)
-                    s.last = bound;
-            });
-        }
-        // Without a trustworthy request stamp the channel's own anchor can include
-        // queueing or a tool run, so a minute is already generous; with one, a few
-        // minutes of thinking is plausible but a mispairing is not.
-        const maxWait = anchored ? 5 * 60_000 : 60_000;
-        const latencies = segments
-            .map((s, i) => s.first - (anchored?.[i]?.start ?? s.start))
-            .filter((ms) => Number.isFinite(ms) && ms >= 0 && ms <= maxWait);
-        const latencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : undefined;
-        const usage = Array.isArray(callUsage) ? callUsage : [];
-        // Every token the call emitted, thinking included: it is generation work.
-        // Tokens follow the same time pairing. There is no fallback to sharing the
-        // turn's output by characters: that poured a whole turn's tokens into one
-        // short window and reported several hundred tokens per second for a model
-        // that streams around a hundred.
-        let callTokens;
-        if (anchored && anchored.length === segments.length) {
-            callTokens = anchored.map((call) => Math.max(0, usage[call.index]?.output ?? 0));
-        }
-        else if (usage.length === segments.length) {
-            // Equal counts mean one call per segment even without stamps.
-            callTokens = usage.map((u) => Math.max(0, u?.output ?? 0));
-        }
-        let tokensPerSec;
-        if (callTokens) {
-            let ms = 0;
-            let tokens = 0;
-            segments.forEach((s, i) => {
-                const window = s.last - s.first;
-                // A single chunk tells us nothing about streaming speed.
-                if (s.chunks < 2 || window < 50)
-                    return;
-                ms += window;
-                tokens += callTokens[i] ?? 0;
-            });
-            if (ms >= 500 && tokens > 0)
-                tokensPerSec = tokens / (ms / 1000);
-        }
-        const stats = {};
-        if (latencyMs != null)
-            stats.latencyMs = latencyMs;
-        if (tokensPerSec != null)
-            stats.tokensPerSec = tokensPerSec;
-        // One line per turn: how the stream actually arrived. Without it a
-        // missing speed or a surprising wait cannot be diagnosed after the fact.
-        this.recordGenerationDiagnostics({
-            latencyMs: latencyMs != null ? Math.round(latencyMs) : undefined,
-            tokensPerSec: tokensPerSec != null ? Math.round(tokensPerSec) : undefined,
-            segments: segments.map((s) => ({
-                waitMs: Math.round(s.first - s.start),
-                windowMs: Math.round(s.last - s.first),
-                chunks: s.chunks,
-                chars: s.chars,
-            })),
-            calls: usage.length,
-        });
-        return stats;
-    }
-    /** Append the turn's stream shape to a small file for later diagnosis. */
-    recordGenerationDiagnostics(payload) {
-        try {
-            require('node:fs').appendFileSync('/tmp/openclaw-generation.log', `${new Date().toISOString()} ${JSON.stringify(payload)}\n`);
-        }
-        catch {
-            // diagnostics are best-effort
-        }
     }
     needsFooterMetrics() {
         const footer = this.deps.resolvedFooter;
@@ -431,62 +263,28 @@ class StreamingCardController {
                 const window = db.prepare('SELECT session_id FROM session_windows WHERE lower(session_key) = ? ORDER BY updated_at DESC LIMIT 1').get(sessionKey);
                 if (!window)
                     return undefined;
-                // One assistant turn is many model calls (tool loops). Group the
-                // recent usage rows by run and take the run with the most calls:
-                // the newest single row can belong to a side run (a title or
-                // summary request), and that made the footer report one call and
-                // a nonsense latency for a turn of six.
-                const recent = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' ORDER BY rowid DESC LIMIT 300").all(window.session_id);
-                const byRun = new Map();
-                for (const row of recent) {
-                    let ev;
-                    try {
-                        ev = JSON.parse(row.event_json);
-                    }
-                    catch {
-                        continue;
-                    }
-                    const rid = ev?.message?.__openclaw?.runId;
-                    if (typeof rid !== 'string' || !rid || !ev?.message?.usage)
-                        continue;
-                    const bucket = byRun.get(rid);
-                    if (bucket)
-                        bucket.push(ev);
-                    else
-                        byRun.set(rid, [ev]);
-                }
-                // Prefer a run that started with this turn: a long session keeps
-                // its biggest run in the same table, and picking by size alone
-                // reported an old turn's tokens as this one's.
-                const startedAt = (bucket) => {
-                    let first = Number.POSITIVE_INFINITY;
-                    for (const ev of bucket) {
-                        const ts = ev?.message?.timestamp;
-                        if (typeof ts === 'number' && ts < first)
-                            first = ts;
-                    }
-                    return first;
-                };
-                const thisTurn = this.dispatchStartTime - 5_000;
-                let events;
-                for (const bucket of byRun.values()) {
-                    const first = startedAt(bucket);
-                    if (first < thisTurn)
-                        continue;
-                    if (!events || bucket.length > events.length)
-                        events = bucket;
-                }
-                if (!events) {
-                    // No run began with this turn (a resumed or late turn): fall back
-                    // to the newest run, which is the one that just wrote.
-                    for (const bucket of byRun.values()) {
-                        if (!events || startedAt(bucket) > startedAt(events))
-                            events = bucket;
-                    }
-                }
-                if (!events || events.length === 0)
+                const latest = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' ORDER BY rowid DESC LIMIT 1").get(window.session_id);
+                if (!latest)
                     return undefined;
+                // One assistant turn is many model calls (tool loops). Sum every
+                // call that belongs to the same run so the footer reports the
+                // turn, not just its last — and most expensive — request.
+                let events = [JSON.parse(latest.event_json)];
                 const runId = events[0]?.message?.__openclaw?.runId;
+                if (typeof runId === 'string' && runId) {
+                    const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' AND event_json LIKE ? ORDER BY rowid ASC").all(window.session_id, `%${runId}%`);
+                    const sameRun = [];
+                    for (const row of rows) {
+                        try {
+                            const ev = JSON.parse(row.event_json);
+                            if (ev?.message?.__openclaw?.runId === runId && ev?.message?.usage)
+                                sameRun.push(ev);
+                        }
+                        catch { /* skip unparsable row */ }
+                    }
+                    if (sameRun.length > 0)
+                        events = sameRun;
+                }
                 let inputSum = 0;
                 let outputSum = 0;
                 let cacheReadSum = 0;
@@ -495,7 +293,6 @@ class StreamingCardController {
                 let calls = 0;
                 let contextUsed;
                 let msg;
-                const callUsage = [];
                 for (const ev of events) {
                     const m = ev?.message ?? {};
                     const u = m.usage;
@@ -503,13 +300,6 @@ class StreamingCardController {
                         continue;
                     calls += 1;
                     msg = m;
-                    callUsage.push({
-                        output: typeof u.output === 'number' ? u.output : undefined,
-                        reasoning: typeof u.reasoningTokens === 'number' ? u.reasoningTokens : 0,
-                        // The transcript stamps an assistant entry when the request
-                        // goes out, which is exactly the anchor latency needs.
-                        start: typeof m.timestamp === 'number' ? m.timestamp : undefined,
-                    });
                     if (typeof u.input === 'number')
                         inputSum += u.input;
                     if (typeof u.output === 'number')
@@ -549,26 +339,12 @@ class StreamingCardController {
                 const modelCfg = this.resolveModelConfig(msg.provider, msg.model);
                 metrics.thinkingSupported = modelCfg ? modelCfg.reasoning === true : undefined;
                 metrics.thinkingLevel = this.readThinkingLevel(db, sessionKey);
-                // Latency and throughput are an optional extra: they read the
-                // stream and must never take the rest of the footer down with
-                // them. A failure here omits two numbers, nothing else.
-                try {
-                    Object.assign(metrics, this.computeGenerationStats(callUsage));
-                }
-                catch (err) {
-                    log.warn('generation stats unavailable, footer keeps the rest', { error: String(err) });
-                }
                 if (this.deps.resolvedFooter?.quota && (0, quota_1.isMinimaxProvider)(msg.provider)) {
-                    try {
-                        metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
-                            provider: msg.provider,
-                            cfg: this.deps.cfg,
-                            ttlMs: this.deps.resolvedFooter.quotaTtlMs,
-                        });
-                    }
-                    catch (err) {
-                        log.warn('plan quota lookup failed, footer keeps the rest', { error: String(err) });
-                    }
+                    metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
+                        provider: msg.provider,
+                        cfg: this.deps.cfg,
+                        ttlMs: this.deps.resolvedFooter.quotaTtlMs,
+                    });
                 }
                 log.debug('footer metrics lookup: aggregated run usage from transcript sqlite', {
                     sessionKey: this.deps.sessionKey,
@@ -897,8 +673,6 @@ class StreamingCardController {
             this.reasoning.reasoningStartTime = Date.now();
         }
         this.reasoning.isReasoningPhase = true;
-        // A thinking token is the call's first response whenever it arrives first.
-        this.noteStreamEvent();
         const split = (0, builder_1.splitReasoningText)(rawText);
         this.reasoning.accumulatedReasoningText = split.reasoningText ?? rawText;
         await this.throttledCardUpdate();
@@ -906,25 +680,9 @@ class StreamingCardController {
     async onToolStart(payload) {
         if (!this.shouldProceed('onToolStart'))
             return;
-        const phase = payload.phase ?? 'start';
-        // Timing comes before the display gate: a hidden tool panel must not
-        // stop the turn from being measured.
-        if (phase === 'start') {
-            // A tool call closes whatever this call streamed, but it does not open
-            // a segment: doing so measured the wait until the tool *executed* —
-            // model time plus core preparation — and averaged it in as a first
-            // token, which is how a turn with 14 calls reported 21 segments.
-            this.closeGenerationSegment();
-            this.generation.lastEventAt = Date.now();
-        }
-        else if (phase === 'end' || phase === 'result' || phase === 'error') {
-            // The next model call goes out now, as far as this side can tell.
-            this.generation.lastEventAt = Date.now();
-            this.generation.nextStart = Date.now();
-            this.closeGenerationSegment();
-        }
         if (!this.shouldDisplayToolUse)
             return;
+        const phase = payload.phase ?? 'start';
         // 把工具生命周期写入 trace store，卡片才能渲染出"正在调用什么工具"的步骤。
         if (phase === 'start') {
             (0, tool_use_trace_store_1.recordToolUseStart)({
@@ -1007,12 +765,9 @@ class StreamingCardController {
         // 检测回复边界：文本长度缩短 → 新回复开始
         if (this.text.lastPartialText && text.length < this.text.lastPartialText.length) {
             this.text.streamingPrefix += (this.text.streamingPrefix ? '\n\n' : '') + this.text.lastPartialText;
-            // Shrinking means a new message started: the previous call's text ended.
-            this.closeGenerationSegment();
         }
         this.text.lastPartialText = text;
         this.text.accumulatedText = this.text.streamingPrefix ? this.text.streamingPrefix + '\n\n' + text : text;
-        this.noteStreamEvent(text.length);
         // NO_REPLY 缓冲
         if (!this.text.streamingPrefix && reply_runtime_1.SILENT_REPLY_TOKEN.startsWith(this.text.accumulatedText.trim())) {
             log.debug('onPartialReply: buffering NO_REPLY prefix');

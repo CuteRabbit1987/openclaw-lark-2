@@ -35,8 +35,6 @@ exports.DEFAULT_FOOTER_CONFIG = {
     quota: true,
     quotaTtlMs: 60000,
     peak: true,
-    latency: true,
-    speed: true,
 };
 // ---------------------------------------------------------------------------
 // Resolver
@@ -65,7 +63,5 @@ function resolveFooterConfig(cfg) {
         quota: cfg.quota ?? exports.DEFAULT_FOOTER_CONFIG.quota,
         quotaTtlMs: cfg.quotaTtlMs ?? exports.DEFAULT_FOOTER_CONFIG.quotaTtlMs,
         peak: cfg.peak ?? exports.DEFAULT_FOOTER_CONFIG.peak,
-        latency: cfg.latency ?? exports.DEFAULT_FOOTER_CONFIG.latency,
-        speed: cfg.speed ?? exports.DEFAULT_FOOTER_CONFIG.speed,
     };
 }

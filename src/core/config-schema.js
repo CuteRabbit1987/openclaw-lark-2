@@ -92,8 +92,6 @@ const FeishuFooterSchema = zod_1.z
     quota: zod_1.z.boolean().optional(),
     quotaTtlMs: zod_1.z.number().int().positive().optional(),
     peak: zod_1.z.boolean().optional(),
-    latency: zod_1.z.boolean().optional(),
-    speed: zod_1.z.boolean().optional(),
 })
     .optional();
 const BlockStreamingCoalesceSchema = zod_1.z
