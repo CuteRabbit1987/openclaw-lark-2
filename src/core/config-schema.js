@@ -84,6 +84,10 @@ const FeishuFooterSchema = zod_1.z
     cache: zod_1.z.boolean().optional(),
     context: zod_1.z.boolean().optional(),
     model: zod_1.z.boolean().optional(),
+    provider: zod_1.z.boolean().optional(),
+    cost: zod_1.z.boolean().optional(),
+    costCurrency: zod_1.z.enum(['USD', 'CNY']).optional(),
+    costRate: zod_1.z.number().positive().optional(),
 })
     .optional();
 const BlockStreamingCoalesceSchema = zod_1.z

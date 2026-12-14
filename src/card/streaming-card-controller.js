@@ -195,20 +195,69 @@ class StreamingCardController {
                 const window = db.prepare('SELECT session_id FROM session_windows WHERE lower(session_key) = ? ORDER BY updated_at DESC LIMIT 1').get(sessionKey);
                 if (!window)
                     return undefined;
-                const row = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' ORDER BY rowid DESC LIMIT 1").get(window.session_id);
-                if (!row)
+                const latest = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' ORDER BY rowid DESC LIMIT 1").get(window.session_id);
+                if (!latest)
                     return undefined;
-                const ev = JSON.parse(row.event_json);
-                const msg = ev?.message ?? {};
-                const u = msg.usage;
-                if (!u)
+                // One assistant turn is many model calls (tool loops). Sum every
+                // call that belongs to the same run so the footer reports the
+                // turn, not just its last — and most expensive — request.
+                let events = [JSON.parse(latest.event_json)];
+                const runId = events[0]?.message?.__openclaw?.runId;
+                if (typeof runId === 'string' && runId) {
+                    const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' AND event_json LIKE ? ORDER BY rowid ASC").all(window.session_id, `%${runId}%`);
+                    const sameRun = [];
+                    for (const row of rows) {
+                        try {
+                            const ev = JSON.parse(row.event_json);
+                            if (ev?.message?.__openclaw?.runId === runId && ev?.message?.usage)
+                                sameRun.push(ev);
+                        }
+                        catch { /* skip unparsable row */ }
+                    }
+                    if (sameRun.length > 0)
+                        events = sameRun;
+                }
+                let inputSum = 0;
+                let outputSum = 0;
+                let cacheReadSum = 0;
+                let cacheWriteSum = 0;
+                let costSum = 0;
+                let calls = 0;
+                let contextUsed;
+                let msg;
+                for (const ev of events) {
+                    const m = ev?.message ?? {};
+                    const u = m.usage;
+                    if (!u)
+                        continue;
+                    calls += 1;
+                    msg = m;
+                    if (typeof u.input === 'number')
+                        inputSum += u.input;
+                    if (typeof u.output === 'number')
+                        outputSum += u.output;
+                    if (typeof u.cacheRead === 'number')
+                        cacheReadSum += u.cacheRead;
+                    if (typeof u.cacheWrite === 'number')
+                        cacheWriteSum += u.cacheWrite;
+                    const costTotal = u.cost?.total;
+                    if (typeof costTotal === 'number')
+                        costSum += costTotal;
+                    // The prompt size of the newest call is the real context load.
+                    if (typeof u.totalTokens === 'number')
+                        contextUsed = u.totalTokens;
+                }
+                if (calls === 0 || !msg)
                     return undefined;
                 const metrics = {
-                    inputTokens: typeof u.input === 'number' ? u.input : undefined,
-                    outputTokens: typeof u.output === 'number' ? u.output : undefined,
-                    cacheRead: typeof u.cacheRead === 'number' ? u.cacheRead : undefined,
-                    cacheWrite: typeof u.cacheWrite === 'number' ? u.cacheWrite : undefined,
-                    totalTokens: typeof u.totalTokens === 'number' ? u.totalTokens : undefined,
+                    inputTokens: inputSum,
+                    outputTokens: outputSum,
+                    cacheRead: cacheReadSum,
+                    cacheWrite: cacheWriteSum,
+                    totalTokens: contextUsed ?? inputSum + cacheReadSum + cacheWriteSum + outputSum,
+                    contextUsed,
+                    calls,
+                    costTotal: costSum > 0 ? costSum : undefined,
                     model: typeof msg.model === 'string' ? msg.model : undefined,
                     provider: typeof msg.provider === 'string' ? msg.provider : undefined,
                     agentId,
@@ -217,9 +266,11 @@ class StreamingCardController {
                 const ctxWindow = this.resolveContextWindow(msg.provider, msg.model);
                 if (ctxWindow != null)
                     metrics.contextTokens = ctxWindow;
-                log.debug('footer metrics lookup: found usage from agent transcript sqlite', {
+                log.debug('footer metrics lookup: aggregated run usage from transcript sqlite', {
                     sessionKey: this.deps.sessionKey,
                     agentId,
+                    runId,
+                    calls,
                 });
                 return metrics;
             }

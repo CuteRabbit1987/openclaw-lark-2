@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { DEFAULT_FOOTER_CONFIG, resolveFooterConfig } = require("../../src/core/footer-config.js");
 
-const ALL_ON = { status: true, elapsed: true, tokens: true, cache: true, context: true, model: true, provider: true };
+const ALL_ON = { status: true, elapsed: true, tokens: true, cache: true, context: true, model: true, provider: true, cost: true, costCurrency: "CNY", costRate: 7.0 };
 
 describe("footer defaults", () => {
   it("shows every footer item by default", () => {

@@ -228,73 +228,96 @@ function formatFooterRuntimeSegments(params) {
     // --- Primary line: status, elapsed, model ---
     if (footer?.status) {
         if (isError) {
-            primaryZh.push('出错');
-            primaryEn.push('Error');
+            primaryZh.push('⚠ 出错');
+            primaryEn.push('⚠ Error');
         }
         else if (isAborted) {
-            primaryZh.push('已停止');
-            primaryEn.push('Stopped');
+            primaryZh.push('⏹ 已停止');
+            primaryEn.push('⏹ Stopped');
         }
-        else {
-            primaryZh.push('已完成');
-            primaryEn.push('Completed');
-        }
+        // A normal completion says nothing: the reply itself is the signal.
+    }
+    // Call count leads the line: it frames everything that follows as the
+    // turn's total, not a single request.
+    if (footer?.tokens && metrics && typeof metrics.calls === 'number' && metrics.calls > 0) {
+        primaryZh.push(`${metrics.calls} 次调用`);
+        primaryEn.push(`${metrics.calls} call${metrics.calls > 1 ? 's' : ''}`);
     }
     if (footer?.elapsed && elapsedMs != null) {
         const d = formatElapsed(elapsedMs);
         primaryZh.push(`耗时 ${d}`);
         primaryEn.push(`Elapsed ${d}`);
     }
-    if (footer?.model && metrics?.model) {
-        const model = metrics.model.trim();
-        if (model) {
-            primaryZh.push(model);
-            primaryEn.push(model);
-        }
-    }
-    if (footer?.provider && metrics?.provider) {
-        const provider = metrics.provider.trim();
-        if (provider) {
-            primaryZh.push(provider);
-            primaryEn.push(provider);
+    // The provider belongs with the model, not next to it: `minimax` alone said
+    // nothing, `minimax/deepseek-flash` says which route produced this reply.
+    {
+        const model = typeof metrics?.model === 'string' ? metrics.model.trim() : '';
+        const provider = typeof metrics?.provider === 'string' ? metrics.provider.trim() : '';
+        const modelPart = footer?.model ? model : '';
+        const providerPart = footer?.provider ? provider : '';
+        let label = '';
+        if (modelPart && providerPart)
+            label = modelPart.startsWith(`${providerPart}/`) ? modelPart : `${providerPart}/${modelPart}`;
+        else
+            label = modelPart || providerPart;
+        if (label) {
+            primaryZh.push(label);
+            primaryEn.push(label);
         }
     }
     // --- Detail line: tokens, cache, context ---
     if (footer?.tokens && metrics) {
-        const inTokens = typeof metrics.inputTokens === 'number' ? Math.max(0, metrics.inputTokens) : undefined;
+        const uncached = typeof metrics.inputTokens === 'number' ? Math.max(0, metrics.inputTokens) : undefined;
         const outTokens = typeof metrics.outputTokens === 'number' ? Math.max(0, metrics.outputTokens) : undefined;
+        const cacheRead = typeof metrics.cacheRead === 'number' ? Math.max(0, metrics.cacheRead) : 0;
+        const cacheWrite = typeof metrics.cacheWrite === 'number' ? Math.max(0, metrics.cacheWrite) : 0;
+        // `↑` is the fresh input only: the cached share is already spelled out
+        // in the cache segment, and summing the prompt of every call made the
+        // number look like the turn read 1.3m new tokens.
+        const inTokens = uncached;
         if (inTokens != null && outTokens != null) {
             const inLabel = compactNumber(inTokens);
             const outLabel = compactNumber(outTokens);
-            detailZh.push(`↑ ${inLabel} ↓ ${outLabel}`);
-            detailEn.push(`↑ ${inLabel} ↓ ${outLabel}`);
+            // Arrows are drawn from a fallback font that sits off-baseline, so
+            // the footer uses words instead.
+            detailZh.push(`入 ${inLabel} 出 ${outLabel}`);
+            detailEn.push(`in ${inLabel} out ${outLabel}`);
         }
     }
     if (footer?.cache && metrics) {
         const read = typeof metrics.cacheRead === 'number' ? Math.max(0, metrics.cacheRead) : undefined;
-        const write = typeof metrics.cacheWrite === 'number' ? Math.max(0, metrics.cacheWrite) : undefined;
+        const write = typeof metrics.cacheWrite === 'number' ? Math.max(0, metrics.cacheWrite) : 0;
         const inputVal = typeof metrics.inputTokens === 'number' ? Math.max(0, metrics.inputTokens) : undefined;
-        if (read != null && write != null && inputVal != null) {
+        if (read != null && inputVal != null) {
             const total = read + write + inputVal;
-            const hit = total > 0 ? Math.round((read / total) * 100) : 0;
-            const left = compactNumber(read);
-            const right = compactNumber(write);
-            detailZh.push(`缓存 ${left}/${right} (${hit}%)`);
-            detailEn.push(`Cache ${left}/${right} (${hit}%)`);
+            // Absolute numbers, not just a percentage: a hit rate that rounds to
+            // 100% tells you nothing about how much was actually reused.
+            const hit = total > 0 ? (read / total) * 100 : 0;
+            const hitLabel = `${hit.toFixed(1)}%`;
+            detailZh.push(`缓存 ${compactNumber(read)}/${compactNumber(total)} (${hitLabel})`);
+            detailEn.push(`Cache ${compactNumber(read)}/${compactNumber(total)} (${hitLabel})`);
         }
     }
     if (footer?.context && metrics) {
-        const freshTotal = metrics.totalTokensFresh === false ? undefined : metrics.totalTokens;
+        const freshTotal = metrics.totalTokensFresh === false ? undefined : (typeof metrics.contextUsed === 'number' ? metrics.contextUsed : metrics.totalTokens);
         const total = typeof freshTotal === 'number' ? Math.max(0, freshTotal) : undefined;
         const ctx = typeof metrics.contextTokens === 'number' ? Math.max(0, metrics.contextTokens) : undefined;
         if (total != null && ctx != null) {
-            const totalLabel = compactNumber(total);
-            const ctxLabel = compactNumber(ctx);
-            const pct = ctx > 0 ? Math.round((total / ctx) * 100) : 0;
-            const pctLabel = `${pct}%`;
-            detailZh.push(`上下文 ${totalLabel}/${ctxLabel} (${pctLabel})`);
-            detailEn.push(`Context ${totalLabel}/${ctxLabel} (${pctLabel})`);
+            const pct = ctx > 0 ? (total / ctx) * 100 : 0;
+            const pctLabel = `${pct.toFixed(1)}%`;
+            detailZh.push(`上下文 ${compactNumber(total)}/${compactNumber(ctx)} (${pctLabel})`);
+            detailEn.push(`Context ${compactNumber(total)}/${compactNumber(ctx)} (${pctLabel})`);
         }
+    }
+    if (footer?.cost && typeof metrics?.costTotal === 'number') {
+        const cost = metrics.costTotal;
+        const cny = footer?.costCurrency === 'CNY';
+        const rate = typeof footer?.costRate === 'number' && footer.costRate > 0 ? footer.costRate : 7.2;
+        const value = cny ? cost * rate : cost;
+        const symbol = cny ? '¥' : '$';
+        const label = value < 0.01 ? `${symbol}${value.toFixed(4)}` : value < 1 ? `${symbol}${value.toFixed(3)}` : `${symbol}${value.toFixed(2)}`;
+        detailZh.push(label);
+        detailEn.push(label);
     }
     return { primaryZh, primaryEn, detailZh, detailEn };
 }

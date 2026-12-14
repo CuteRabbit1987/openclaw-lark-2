@@ -18,7 +18,7 @@ exports.resolveFooterConfig = resolveFooterConfig;
  * The default footer configuration.
  *
  * By default every metadata item is shown (status, elapsed time, tokens,
- * cache, context, model, provider). Set an item to `false` to hide it.
+ * cache, context, model, provider, cost). Set an item to `false` to hide it.
  */
 exports.DEFAULT_FOOTER_CONFIG = {
     status: true,
@@ -28,6 +28,9 @@ exports.DEFAULT_FOOTER_CONFIG = {
     context: true,
     model: true,
     provider: true,
+    cost: true,
+    costCurrency: 'CNY',
+    costRate: 7.0,
 };
 // ---------------------------------------------------------------------------
 // Resolver
@@ -49,5 +52,8 @@ function resolveFooterConfig(cfg) {
         context: cfg.context ?? exports.DEFAULT_FOOTER_CONFIG.context,
         model: cfg.model ?? exports.DEFAULT_FOOTER_CONFIG.model,
         provider: cfg.provider ?? exports.DEFAULT_FOOTER_CONFIG.provider,
+        cost: cfg.cost ?? exports.DEFAULT_FOOTER_CONFIG.cost,
+        costCurrency: cfg.costCurrency ?? exports.DEFAULT_FOOTER_CONFIG.costCurrency,
+        costRate: cfg.costRate ?? exports.DEFAULT_FOOTER_CONFIG.costRate,
     };
 }
