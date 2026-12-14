@@ -93,12 +93,36 @@ function buildFailureText(error, existingText) {
     return `${text}\n\n---\n${reason}`;
 }
 exports.buildFailureText = buildFailureText;
-/** Per-call request times, only when the counts line up one to one. */
+/**
+ * Per-call request times, only when they can only mean one thing.
+ *
+ * A single mismatched pairing used to report a four-minute "delay" for a turn of
+ * a few seconds, so a pairing is rejected unless every stamp is a real number,
+ * advances call by call, and sits just before its own call's first token.
+ */
 function usageStarts(segments, usage) {
-    if (!Array.isArray(usage) || usage.length !== segments.length)
+    const calls = (Array.isArray(usage) ? usage : [])
+        .map((u, index) => ({ start: u?.start, index }))
+        .filter((c) => typeof c.start === 'number' && Number.isFinite(c.start))
+        .sort((a, b) => a.start - b.start);
+    if (calls.length === 0)
         return undefined;
-    const starts = usage.map((u) => u?.start);
-    return starts.every((v) => typeof v === 'number' && Number.isFinite(v)) ? starts : undefined;
+    // Pair by time, not by index: a call that emitted only tool arguments leaves
+    // no segment, so the counts need not match. Each segment takes the latest
+    // request that could have produced it.
+    const paired = [];
+    let j = -1;
+    for (const segment of segments) {
+        while (j + 1 < calls.length && calls[j + 1].start <= segment.first)
+            j += 1;
+        const call = j >= 0 ? calls[j] : undefined;
+        // A request more than a quarter of an hour before its own answer is a
+        // pairing error, not a slow model.
+        if (!call || segment.first - call.start > 15 * 60_000)
+            return undefined;
+        paired.push(call);
+    }
+    return paired;
 }
 
 /**
@@ -307,14 +331,32 @@ class StreamingCardController {
         // cannot see the request go out, and its own anchor drags queueing and
         // context assembly into what is supposed to be a model measurement.
         const anchored = usageStarts(segments, callUsage);
+        // A call's output cannot end after the next request went out: the tail a
+        // card finish adds would otherwise inflate the window and understate speed.
+        if (anchored) {
+            segments.forEach((s, i) => {
+                const bound = anchored[i + 1]?.start;
+                if (typeof bound === 'number' && bound > s.first && bound < s.last)
+                    s.last = bound;
+            });
+        }
+        // Without a trustworthy request stamp the channel's own anchor can include
+        // queueing or a tool run, so a minute is already generous; with one, a few
+        // minutes of thinking is plausible but a mispairing is not.
+        const maxWait = anchored ? 5 * 60_000 : 60_000;
         const latencies = segments
-            .map((s, i) => s.first - (anchored?.[i] ?? s.start))
-            .filter((ms) => Number.isFinite(ms) && ms >= 0);
+            .map((s, i) => s.first - (anchored?.[i]?.start ?? s.start))
+            .filter((ms) => Number.isFinite(ms) && ms >= 0 && ms <= maxWait);
         const latencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : undefined;
         const usage = Array.isArray(callUsage) ? callUsage : [];
         // Every token the call emitted, thinking included: it is generation work.
         let callTokens;
-        if (usage.length === segments.length) {
+        if (anchored && anchored.length === segments.length) {
+            // Same pairing as the timings, so a segment is not charged another
+            // call's tokens.
+            callTokens = anchored.map((call) => Math.max(0, usage[call.index]?.output ?? 0));
+        }
+        else if (usage.length === segments.length) {
             callTokens = usage.map((u) => Math.max(0, u?.output ?? 0));
         }
         else if (usage.length > 0 && segments.length > 0) {
@@ -397,28 +439,37 @@ class StreamingCardController {
                 const window = db.prepare('SELECT session_id FROM session_windows WHERE lower(session_key) = ? ORDER BY updated_at DESC LIMIT 1').get(sessionKey);
                 if (!window)
                     return undefined;
-                const latest = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' ORDER BY rowid DESC LIMIT 1").get(window.session_id);
-                if (!latest)
-                    return undefined;
-                // One assistant turn is many model calls (tool loops). Sum every
-                // call that belongs to the same run so the footer reports the
-                // turn, not just its last — and most expensive — request.
-                let events = [JSON.parse(latest.event_json)];
-                const runId = events[0]?.message?.__openclaw?.runId;
-                if (typeof runId === 'string' && runId) {
-                    const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' AND event_json LIKE ? ORDER BY rowid ASC").all(window.session_id, `%${runId}%`);
-                    const sameRun = [];
-                    for (const row of rows) {
-                        try {
-                            const ev = JSON.parse(row.event_json);
-                            if (ev?.message?.__openclaw?.runId === runId && ev?.message?.usage)
-                                sameRun.push(ev);
-                        }
-                        catch { /* skip unparsable row */ }
+                // One assistant turn is many model calls (tool loops). Group the
+                // recent usage rows by run and take the run with the most calls:
+                // the newest single row can belong to a side run (a title or
+                // summary request), and that made the footer report one call and
+                // a nonsense latency for a turn of six.
+                const recent = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%usage%' ORDER BY rowid DESC LIMIT 300").all(window.session_id);
+                const byRun = new Map();
+                for (const row of recent) {
+                    let ev;
+                    try {
+                        ev = JSON.parse(row.event_json);
                     }
-                    if (sameRun.length > 0)
-                        events = sameRun;
+                    catch {
+                        continue;
+                    }
+                    const rid = ev?.message?.__openclaw?.runId;
+                    if (typeof rid !== 'string' || !rid || !ev?.message?.usage)
+                        continue;
+                    const bucket = byRun.get(rid);
+                    if (bucket)
+                        bucket.push(ev);
+                    else
+                        byRun.set(rid, [ev]);
                 }
+                let events;
+                for (const bucket of byRun.values()) {
+                    if (!events || bucket.length > events.length)
+                        events = bucket;
+                }
+                if (!events || events.length === 0)
+                    return undefined;
                 let inputSum = 0;
                 let outputSum = 0;
                 let cacheReadSum = 0;

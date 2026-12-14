@@ -78,3 +78,36 @@ describe("generation stats", () => {
     expect(c.computeGenerationStats([])).toEqual({});
   });
 });
+
+describe("pairing segments with calls", () => {
+  it("matches by time when a call produced no segment", () => {
+    const c = makeController();
+    c.dispatchStartTime = 1_000;
+    c.noteStreamEvent(undefined, 200_000);
+    c.noteStreamEvent(300, 202_000);
+    c.closeGenerationSegment();
+    c.noteStreamEvent(undefined, 260_000);
+    c.noteStreamEvent(200, 262_000);
+    const stats = c.computeGenerationStats([
+      { output: 50, start: 150_000 },  // a call that only asked for a tool
+      { output: 80, start: 190_000 },
+      { output: 60, start: 240_000 },
+      { output: 200, start: 258_000 },
+    ]);
+    // Waits measured from the 2nd and 4th requests, not from the 1st or 3rd.
+    expect(stats.latencyMs).toBe(6_000);
+    // 80 tokens over 2.0s plus 200 over 2.0s.
+    expect(stats.tokensPerSec).toBeCloseTo(70, 5);
+  });
+
+  it("refuses a request stamped long before its own answer", () => {
+    const c = makeController();
+    c.dispatchStartTime = 1_000;
+    c.noteStreamEvent(10, 400_000);
+    c.noteStreamEvent(200, 402_000);
+    const stats = c.computeGenerationStats([{ output: 100, start: 1_000 }]);
+    // 399s of "wait" is a mispairing: no latency is reported rather than a wrong one.
+    expect(stats.latencyMs).toBeUndefined();
+    expect(stats.tokensPerSec).toBeCloseTo(50, 5);
+  });
+});
