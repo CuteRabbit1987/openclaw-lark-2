@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const cardkit = require("../../src/card/cardkit.js");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { StreamingCardController, EMPTY_REPLY_ERROR_TEXT } = require("../../src/card/streaming-card-controller.js");
+const { StreamingCardController, EMPTY_REPLY_ERROR_TEXT, decideTurnFailure } = require("../../src/card/streaming-card-controller.js");
 
 /**
  * A turn whose model call died finishes with no text at all: core writes the
@@ -121,5 +121,40 @@ describe("empty reply handling", () => {
 
     const serialized = JSON.stringify(update.mock.calls[0]?.[0]?.card ?? {});
     expect(serialized).not.toContain("retry_turn");
+  });
+});
+
+describe("deciding whether a turn failed", () => {
+  const now = 1_800_000_000_000;
+  const error = {
+    role: "assistant",
+    stopReason: "error",
+    errorCode: "403",
+    errorType: "permission_error",
+    errorMessage: "403 subscription ended",
+    timestamp: now - 1_000,
+  };
+  const success = { role: "assistant", stopReason: "end", timestamp: now - 500 };
+
+  it("flags a turn whose last model entry is an error", () => {
+    expect(decideTurnFailure([error], { turnStart: now - 5_000, now })).toEqual({
+      code: "403",
+      type: "permission_error",
+      message: "403 subscription ended",
+    });
+  });
+
+  it("does not flag a turn that recovered after an internal retry", () => {
+    // An error earlier in the run followed by a successful call is a normal turn.
+    expect(decideTurnFailure([success, error], { turnStart: now - 5_000, now })).toBeUndefined();
+  });
+
+  it("ignores an error that happened before this turn", () => {
+    expect(decideTurnFailure([error], { turnStart: now - 500, now })).toBeUndefined();
+  });
+
+  it("ignores a stale error", () => {
+    const old = { ...error, timestamp: now - 3_600_000 };
+    expect(decideTurnFailure([old], { turnStart: 0, now, maxAgeMs: 600_000 })).toBeUndefined();
   });
 });

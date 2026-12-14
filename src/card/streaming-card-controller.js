@@ -94,6 +94,30 @@ function buildFailureText(error, existingText) {
 }
 exports.buildFailureText = buildFailureText;
 /**
+ * Decide whether the turn that just ended actually failed.
+ *
+ * Only the *newest* assistant entry counts. A call that errored and was retried
+ * successfully leaves an error earlier in the run, and looking at any error since
+ * the turn started would flag a perfectly good answer as a failure. When the last
+ * assistant entry carries an error, the turn ended in failure; when it is a normal
+ * entry, the run recovered.
+ *
+ * @param messages assistant entries, newest first.
+ */
+function decideTurnFailure(messages, opts = {}) {
+    const { turnStart = 0, now = Date.now(), maxAgeMs = 10 * 60_000 } = opts;
+    const newest = (Array.isArray(messages) ? messages : []).find((entry) => entry && entry.role === 'assistant');
+    if (!newest)
+        return undefined;
+    const at = typeof newest.timestamp === 'number' ? newest.timestamp : 0;
+    if (at < turnStart || at < now - maxAgeMs)
+        return undefined;
+    if (newest.stopReason !== 'error' || !newest.errorMessage)
+        return undefined;
+    return { code: newest.errorCode, type: newest.errorType, message: String(newest.errorMessage) };
+}
+exports.decideTurnFailure = decideTurnFailure;
+/**
  * Record that the message tool delivered into the chat of the turn running
  * in `sessionKey`. At turn end that controller posts its answer as a new
  * card at the bottom, after the sent messages. Never throws.
@@ -386,27 +410,24 @@ class StreamingCardController {
                 const window = db.prepare('SELECT session_id FROM session_windows WHERE lower(session_key) = ? ORDER BY updated_at DESC LIMIT 1').get(sessionKey);
                 if (!window)
                     return undefined;
-                const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%errorMessage%' ORDER BY rowid DESC LIMIT 10").all(window.session_id);
-                const cutoff = Math.max(minTimestamp, Date.now() - maxAgeMs);
+                // Recent assistant entries, newest first: the newest one decides.
+                const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 40").all(window.session_id);
+                const messages = [];
                 for (const row of rows) {
                     try {
                         const message = JSON.parse(row.event_json)?.message ?? {};
-                        if (!message.errorMessage || message.stopReason !== 'error')
-                            continue;
-                        const at = typeof message.timestamp === 'number' ? message.timestamp : 0;
-                        if (at < cutoff)
-                            continue;
-                        return {
-                            code: message.errorCode,
-                            type: message.errorType,
-                            message: String(message.errorMessage),
-                        };
+                        if (message.role === 'assistant')
+                            messages.push(message);
                     }
                     catch {
                         // skip an unparsable row
                     }
                 }
-                return undefined;
+                return (0, exports.decideTurnFailure)(messages, {
+                    turnStart: Math.max(minTimestamp, 0),
+                    now: Date.now(),
+                    maxAgeMs,
+                });
             }
             finally {
                 db.close();
