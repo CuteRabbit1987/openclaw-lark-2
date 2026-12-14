@@ -56,3 +56,27 @@ describe("peak pricing windows", () => {
     expect(marks("2026-12-13T13:00:00Z")[1]).toBe("Ollama:off");
   });
 });
+
+describe("2027 statutory holidays", () => {
+  it("treats every 2027 holiday window as off-peak", () => {
+    // 元旦 1/1-1/3, 春节 2/5-2/13, 清明 4/3-4/5, 劳动 5/1-5/5,
+    // 端午 6/9, 中秋 9/15, 国庆 10/1-10/7 — all at Beijing 10:00.
+    for (const day of [
+      "2027-01-01", "2027-02-05", "2027-02-13", "2027-04-05",
+      "2027-05-04", "2027-06-09", "2027-09-15", "2027-10-07",
+    ]) {
+      expect(marks(`${day}T02:00:00Z`)[0]).toBe("DeepSeek:off");
+    }
+  });
+
+  it("bills the 2027 make-up weekends at peak", () => {
+    for (const day of ["2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"]) {
+      expect(marks(`${day}T02:00:00Z`)[0]).toBe("DeepSeek:peak");
+    }
+  });
+
+  it("returns to peak on the first working day after the holiday", () => {
+    expect(marks("2027-01-04T02:00:00Z")[0]).toBe("DeepSeek:peak");
+    expect(marks("2027-10-08T02:00:00Z")[0]).toBe("DeepSeek:peak");
+  });
+});
