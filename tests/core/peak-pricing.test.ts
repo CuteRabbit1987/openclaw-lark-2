@@ -96,3 +96,20 @@ describe("2026 table matches the official notice", () => {
     }
   });
 });
+
+describe("holiday judgement source", () => {
+  it("reads the shared china-holidays skill", () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { holidaySource } = require("../../src/core/peak-pricing.js");
+    expect(holidaySource()).toBe("skill");
+  });
+
+  it("agrees with the skill on a 调休 weekend and a holiday weekday", () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const skill = require("/opt/sftp/MySkills/china-holidays/lib/holidays.js");
+    expect(skill.isWorkingDay("2026-02-14")).toBe(true);
+    expect(marks("2026-02-14T02:00:00Z")[0]).toBe("DeepSeek:peak");
+    expect(skill.dayKind("2026-10-01")).toBe("holiday");
+    expect(marks("2026-10-01T02:00:00Z")[0]).toBe("DeepSeek:off");
+  });
+});
