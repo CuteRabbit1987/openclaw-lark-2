@@ -243,6 +243,8 @@ class StreamingCardController {
         /** When the next model call's request went out, as far as the channel can tell. */
         nextStart: null,
         boundary: true,
+        /** When the last tool finished; a tool run before any text is not model latency. */
+        lastToolEndAt: null,
     };
     // ---- Injected dependencies ----
     deps;
@@ -257,7 +259,9 @@ class StreamingCardController {
             // The first call starts with the turn; later ones start when their
             // tool round-trip finished (a channel cannot observe the request
             // itself, so that is the closest honest proxy).
-            const fallback = gen.segments.length === 0 ? this.dispatchStartTime : now;
+            const previous = gen.segments.length > 0 ? gen.segments[gen.segments.length - 1].last : undefined;
+            const turnStart = Math.max(this.dispatchStartTime, gen.lastToolEndAt ?? 0);
+            const fallback = typeof previous === 'number' ? previous : turnStart;
             const start = typeof gen.nextStart === 'number' ? gen.nextStart : fallback;
             gen.segments.push({ start, first: now, last: now, chunks: 1, chars: size });
             gen.current = gen.segments[gen.segments.length - 1];
@@ -328,6 +332,19 @@ class StreamingCardController {
             stats.latencyMs = latencyMs;
         if (tokensPerSec != null)
             stats.tokensPerSec = tokensPerSec;
+        // One line per turn: how the stream actually arrived. Without it a
+        // missing speed or a surprising wait cannot be diagnosed after the fact.
+        log.info('generation stats', {
+            latencyMs: latencyMs != null ? Math.round(latencyMs) : undefined,
+            tokensPerSec: tokensPerSec != null ? Math.round(tokensPerSec) : undefined,
+            segments: segments.map((s) => ({
+                waitMs: Math.round(s.first - s.start),
+                windowMs: Math.round(s.last - s.first),
+                chunks: s.chunks,
+                chars: s.chars,
+            })),
+            calls: usage.length,
+        });
         return stats;
     }
     needsFooterMetrics() {
@@ -789,6 +806,7 @@ class StreamingCardController {
         else if (phase === 'end' || phase === 'result' || phase === 'error') {
             // The next model call goes out now, as far as this side can tell.
             this.generation.nextStart = Date.now();
+            this.generation.lastToolEndAt = Date.now();
             this.closeGenerationSegment();
         }
         if (!this.shouldDisplayToolUse)

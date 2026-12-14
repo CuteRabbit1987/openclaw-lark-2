@@ -42,6 +42,18 @@ describe("generation stats", () => {
     expect(stats.tokensPerSec).toBeCloseTo(93.33, 1);
   });
 
+  it("does not count a tool run as model latency", () => {
+    const c = makeController();
+    // The turn spent 30s in a tool before the model could answer at all.
+    c.generation.lastToolEndAt = 31_000;
+    c.generation.nextStart = 31_000;
+    c.noteAnswerChunk(50, 31_500);
+    c.noteAnswerChunk(500, 32_500);
+    const stats = c.computeGenerationStats([{ output: 200, reasoning: 0 }]);
+    expect(stats.latencyMs).toBe(500);
+    expect(stats.tokensPerSec).toBeCloseTo(200, 5);
+  });
+
   it("drops a call that never streamed text", () => {
     const c = makeController();
     c.noteAnswerChunk(10, 1_300); // single chunk, no window
