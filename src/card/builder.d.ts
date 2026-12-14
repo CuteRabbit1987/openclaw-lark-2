@@ -17,6 +17,12 @@ import { type ToolUseDisplayStep } from './tool-use-display';
 export declare const STREAMING_ELEMENT_ID = "streaming_content";
 /** Callback action carried by the streaming card's stop button. */
 export declare const ABORT_SESSION_ACTION = "abort_session";
+/** Retry the turn that failed — the error card's button. */
+export declare const RETRY_TURN_ACTION = "retry_turn";
+/** Resume an interrupted turn from where it stopped. */
+export declare const CONTINUE_TURN_ACTION = "continue_turn";
+/** Throw away whatever an interrupted turn managed to produce. */
+export declare const DISCARD_TURN_ACTION = "discard_turn";
 export declare const TOOL_USE_PANEL_ELEMENT_ID = "tool_use_panel";
 /**
  * Feishu card JSON 2.0 hard limit: a card may contain at most 200

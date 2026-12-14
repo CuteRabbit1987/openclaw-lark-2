@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 const require = createRequire(import.meta.url);
 const { resolveFeishuQueueLane } = require('../../src/channel/queue-lane.js');
 const abortDetect = require('../../src/channel/abort-detect.js');
+const lastPrompt = require('../../src/channel/last-prompt.js');
+const cardBuilder = require('../../src/card/builder.js');
 const isCommand = (s: string) => /^\/(new|reset|stop|status|skill)(?:\s|$)/i.test(s);
 let sequence = 0;
 function event(text: string, extra: any = {}) {
@@ -34,6 +36,8 @@ function harness(handle: (p: any) => Promise<void>) {
     './chat-queue.js': queue,
     './queue-lane.js': { resolveFeishuQueueLane },
     './abort-detect.js': abortDetect,
+    './last-prompt.js': lastPrompt,
+    '../card/builder.js': cardBuilder,
     '../messaging/inbound/handler.js': { handleFeishuMessage: handler },
     '../core/lark-ticket.js': { withTicket: (_: unknown, run: () => unknown) => run() },
     '../core/lark-logger.js': { larkLogger: () => ({}) },

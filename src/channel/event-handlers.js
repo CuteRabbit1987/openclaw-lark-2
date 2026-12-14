@@ -70,6 +70,7 @@ const synthetic_message_1 = require("../messaging/inbound/synthetic-message.js")
 const chat_info_cache_1 = require("../core/chat-info-cache.js");
 const message_lookup_1 = require("../messaging/shared/message-lookup.js");
 const chat_queue_1 = require("./chat-queue.js");
+const last_prompt_1 = require("./last-prompt.js");
 const queue_lane_1 = require("./queue-lane.js");
 const abort_detect_1 = require("./abort-detect.js");
 const interactive_dispatch_1 = require("./interactive-dispatch.js");
@@ -251,6 +252,11 @@ async function handleMessageEvent(ctx, data) {
                         });
                     }
                 }
+            }
+            // Remember the last real prompt so the error card's retry button can
+            // resend exactly what the user typed, not a paraphrase.
+            if (abortText && !(0, abort_detect_1.isLikelyAbortText)(abortText)) {
+                (0, last_prompt_1.setLastPrompt)((0, chat_queue_1.buildQueueKey)(accountId, chatId, threadId), abortText);
             }
             // ---- Inbound debounce (opt-in, `messages.inbound.debounceMs`) ----
             // When enabled and this message qualifies (text, non-control), buffer
@@ -632,6 +638,48 @@ async function handleCardActionEvent(ctx, data) {
                 }
             }
             return { toast: { type: 'info', content: '任务已结束或已停止' } };
+        }
+        // 重试 / 继续：把一次新的用户输入注回去，等于让这条回复重来一遍。
+        // 卡片不会被覆盖——新一轮回复会生成一张新卡片，旧卡片原样留在上面，
+        // 这样失败原因和半截内容都还能回头看。
+        {
+            const action = data?.action?.value?.action;
+            if (action === builder_1.RETRY_TURN_ACTION || action === builder_1.CONTINUE_TURN_ACTION) {
+                const chatId = data?.open_chat_id ?? data?.context?.open_chat_id;
+                const threadId = data?.open_thread_id ?? data?.context?.open_thread_id;
+                const isRetry = action === builder_1.RETRY_TURN_ACTION;
+                const remembered = (0, last_prompt_1.getLastPrompt)((0, chat_queue_1.buildQueueKey)(ctx.accountId, chatId, threadId));
+                // 重试优先重发用户原话；记不到时退回一句明确的指令，模型手里
+                // 还有会话历史，照样能重做。
+                const prompt = isRetry
+                    ? (remembered ?? '请重试上一条请求，重新给出完整回答。')
+                    : '继续刚才被中断的回答，从断点接着写，不要重复已经输出的部分。';
+                const injected = handleInjectPromptAction(ctx, {
+                    ...data,
+                    action: { ...data?.action, value: { action: 'inject_prompt', prompt } },
+                });
+                if (injected !== undefined)
+                    return injected;
+                elog.warn(`turn action ${action}: injection refused`);
+                return { toast: { type: 'error', content: '无法处理该操作' } };
+            }
+            if (action === builder_1.DISCARD_TURN_ACTION) {
+                // 丢弃就是换掉卡片内容本身：半截回答没有保留价值，留着只会
+                // 让聊天记录里多一条误导性内容。
+                const card = {
+                    schema: '2.0',
+                    config: { width_mode: 'fill', update_multi: true },
+                    body: {
+                        elements: [
+                            {
+                                tag: 'markdown',
+                                content: '<font color=\'grey\'>🗑 已丢弃这次被打断的回答</font>',
+                            },
+                        ],
+                    },
+                };
+                return { toast: { type: 'info', content: '已丢弃' }, card: { type: 'raw', data: card } };
+            }
         }
         // inject_prompt：通用「按钮点击 = 注入一条用户消息」机制（渠道内建，优先拦截）。
         const injectResult = handleInjectPromptAction(ctx, data);

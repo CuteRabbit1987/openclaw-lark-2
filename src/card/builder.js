@@ -11,6 +11,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TOOL_USE_PANEL_ELEMENT_ID = exports.STREAMING_ELEMENT_ID = void 0;
 exports.ABORT_SESSION_ACTION = void 0;
+exports.RETRY_TURN_ACTION = exports.CONTINUE_TURN_ACTION = exports.DISCARD_TURN_ACTION = void 0;
 exports.CARD_SIZE_LIMIT_BYTES = exports.CARD_ELEMENT_LIMIT = void 0;
 exports.splitReasoningText = splitReasoningText;
 exports.stripReasoningTags = stripReasoningTags;
@@ -44,6 +45,12 @@ exports.STREAMING_ELEMENT_ID = 'streaming_content';
  * handler looks for it and aborts the reply that is producing the card.
  */
 exports.ABORT_SESSION_ACTION = 'abort_session';
+/** Retry the turn that failed — the error card's button. */
+exports.RETRY_TURN_ACTION = 'retry_turn';
+/** Resume an interrupted turn from where it stopped. */
+exports.CONTINUE_TURN_ACTION = 'continue_turn';
+/** Throw away whatever an interrupted turn managed to produce. */
+exports.DISCARD_TURN_ACTION = 'discard_turn';
 /**
  * Element ID of the tool-use panel in streaming cards. The controller
  * updates this element alone (CardKit `cardElement.update`) so the panel
@@ -553,6 +560,20 @@ function buildCompleteCard(params) {
     if (footerZhLines.length > 0) {
         elements.push(...buildFooter(footerZhLines.join('\n'), footerEnLines.join('\n'), isError));
     }
+    // Follow-up controls: a failed turn can be retried, an interrupted one can
+    // be resumed or dropped. Both replace nothing — the new attempt arrives as a
+    // new card, and these buttons only kick it off.
+    if (isError) {
+        elements.push(buildTurnActionRow([
+            { label: '↻ 重试', labelEn: '↻ Retry', action: exports.RETRY_TURN_ACTION, type: 'primary' },
+        ]));
+    }
+    else if (isAborted) {
+        elements.push(buildTurnActionRow([
+            { label: '▶ 继续', labelEn: '▶ Continue', action: exports.CONTINUE_TURN_ACTION, type: 'primary' },
+            { label: '🗑 丢弃', labelEn: '🗑 Discard', action: exports.DISCARD_TURN_ACTION, type: 'default' },
+        ]));
+    }
     // Use the answer text as the feed preview summary.
     // Strip markdown syntax so the preview reads as plain text.
     const summaryText = text.replace(/[*_`#>[\]()~]/g, '').trim();
@@ -703,32 +724,45 @@ function buildStreamingPreAnswerCard(params) {
  * under the text instead of stretching across the card.
  */
 function buildAbortButtonElement() {
+    return buildTurnActionRow([
+        { label: '⏹️ 停止生成', labelEn: '⏹️ Stop', action: exports.ABORT_SESSION_ACTION, type: 'danger' },
+    ]);
+}
+/**
+ * One row of callback buttons, each in its own auto-width column so the row
+ * hugs the left edge instead of stretching across the card.
+ *
+ * `type` accepts the Feishu button styles; callbacks ride on `behaviors`, which
+ * is the only field Card 2.0 acts on.
+ */
+function buildTurnActionRow(actions) {
+    const columns = (Array.isArray(actions) ? actions : [])
+        .filter((entry) => entry && typeof entry.label === 'string' && entry.label.trim())
+        .map((entry) => ({
+        tag: 'column',
+        width: 'auto',
+        vertical_align: 'center',
+        elements: [
+            {
+                tag: 'button',
+                text: {
+                    tag: 'plain_text',
+                    content: entry.label,
+                    ...(entry.labelEn ? { i18n_content: { zh_cn: entry.label, en_us: entry.labelEn } } : {}),
+                },
+                type: entry.type || 'default',
+                size: 'small',
+                behaviors: [{ type: 'callback', value: { action: entry.action } }],
+            },
+        ],
+    }));
+    if (columns.length === 0)
+        return { tag: 'markdown', content: ' ' };
     return {
         tag: 'column_set',
         flex_mode: 'none',
         horizontal_spacing: 'default',
-        columns: [
-            {
-                tag: 'column',
-                width: 'auto',
-                vertical_align: 'center',
-                elements: [
-                    {
-                        tag: 'button',
-                        text: {
-                            tag: 'plain_text',
-                            content: '⏹️ 停止生成',
-                            i18n_content: { zh_cn: '⏹️ 停止生成', en_us: '⏹️ Stop' },
-                        },
-                        type: 'danger',
-                        size: 'small',
-                        behaviors: [
-                            { type: 'callback', value: { action: exports.ABORT_SESSION_ACTION } },
-                        ],
-                    },
-                ],
-            },
-        ],
+        columns,
     };
 }
 /**
