@@ -64,6 +64,22 @@ describe("empty reply handling", () => {
     expect(EMPTY_REPLY_ERROR_TEXT).toContain("重试");
   });
 
+  it("shows the provider's own error when the transcript has it", async () => {
+    const update = vi.spyOn(cardkit, "updateCardKitCard").mockResolvedValue(undefined);
+    const controller = makeController();
+    controller.getLastModelError = async () => ({
+      code: "403",
+      type: "permission_error",
+      message: "403 Your OpenCode Go subscription ended.",
+    });
+
+    await controller.onIdle();
+
+    const serialized = JSON.stringify(update.mock.calls[0]?.[0]?.card);
+    expect(serialized).toContain("OpenCode Go subscription ended");
+    expect(serialized).toContain("retry_turn");
+  });
+
   it("still marks a real answer as a normal card", async () => {
     const update = vi.spyOn(cardkit, "updateCardKitCard").mockResolvedValue(undefined);
     const controller = makeController();

@@ -62,6 +62,21 @@ exports.ANSWER_MOVED_NOTICE = '本轮回复已完成。';
  */
 exports.EMPTY_REPLY_ERROR_TEXT = '**Error**: 模型没有返回任何内容。通常是额度用尽、鉴权失效或被限流，点下面的「重试」再试一次。';
 /**
+ * Render the provider's own failure text when we could recover it.
+ *
+ * Core keeps `errorCode` / `errorType` / `errorMessage` on the transcript but
+ * does not forward them to channels, so a failed turn reached the user as a
+ * generic sentence. The message body usually already starts with the code.
+ */
+function formatModelErrorText(error) {
+    const message = typeof error?.message === 'string' ? error.message.trim() : '';
+    if (!message)
+        return exports.EMPTY_REPLY_ERROR_TEXT;
+    const tag = [error?.type, error?.code].filter((part) => part != null && String(part).trim()).join(' ');
+    return tag ? `**Error**（${tag}）：${message}` : `**Error**：${message}`;
+}
+exports.formatModelErrorText = formatModelErrorText;
+/**
  * Record that the message tool delivered into the chat of the turn running
  * in `sessionKey`. At turn end that controller posts its answer as a new
  * card at the bottom, after the sent messages. Never throws.
@@ -333,6 +348,56 @@ class StreamingCardController {
         }
     }
     /** Resolve a model's context window from cfg.models.providers. */
+    /**
+     * Recover the failure that just ended this turn.
+     *
+     * Core records `stopReason: "error"` with the provider's message on the
+     * transcript, but the channel never sees it — so read it back here. Only
+     * recent entries count: an old error from yesterday must not be blamed for
+     * today's empty reply.
+     */
+    async getLastModelError(maxAgeMs = 10 * 60_000) {
+        try {
+            if (!lark_client_1.LarkClient.runtime)
+                return undefined;
+            const sessionKey = this.deps.sessionKey.trim().toLowerCase();
+            const dbPath = path.join(os.homedir(), '.openclaw', 'agents', this.deps.agentId, 'agent', 'openclaw-agent.sqlite');
+            const { DatabaseSync } = require('node:sqlite');
+            const db = new DatabaseSync(dbPath, { readOnly: true });
+            try {
+                const window = db.prepare('SELECT session_id FROM session_windows WHERE lower(session_key) = ? ORDER BY updated_at DESC LIMIT 1').get(sessionKey);
+                if (!window)
+                    return undefined;
+                const rows = db.prepare("SELECT event_json FROM transcript_events WHERE session_id = ? AND event_json LIKE '%errorMessage%' ORDER BY rowid DESC LIMIT 10").all(window.session_id);
+                const cutoff = Date.now() - maxAgeMs;
+                for (const row of rows) {
+                    try {
+                        const message = JSON.parse(row.event_json)?.message ?? {};
+                        if (!message.errorMessage || message.stopReason !== 'error')
+                            continue;
+                        const at = typeof message.timestamp === 'number' ? message.timestamp : 0;
+                        if (at < cutoff)
+                            continue;
+                        return {
+                            code: message.errorCode,
+                            type: message.errorType,
+                            message: String(message.errorMessage),
+                        };
+                    }
+                    catch {
+                        // skip an unparsable row
+                    }
+                }
+                return undefined;
+            }
+            finally {
+                db.close();
+            }
+        }
+        catch {
+            return undefined;
+        }
+    }
     resolveContextWindow(provider, model) {
         try {
             const providers = this.deps.cfg?.models?.providers ?? {};
@@ -692,9 +757,15 @@ class StreamingCardController {
         const errorEffectiveCardId = this.cardKit.cardKitCardId ?? this.cardKit.originalCardKitCardId;
         const footerMetrics = this.needsFooterMetrics() ? await this.getFooterSessionMetrics() : undefined;
         const toolUseDisplay = this.computeToolUseDisplay();
-        const rawErrorText = this.cardKit.cardMessageId && this.text.accumulatedText
-            ? `${this.text.accumulatedText}\n\n---\n**Error**: An error occurred while generating the response.`
+        // Prefer the provider's own words over the generic sentence: core keeps
+        // them on the transcript and does not hand them to channels.
+        const modelError = await this.getLastModelError();
+        const errorLine = modelError
+            ? (0, exports.formatModelErrorText)(modelError)
             : '**Error**: An error occurred while generating the response.';
+        const rawErrorText = this.cardKit.cardMessageId && this.text.accumulatedText
+            ? `${this.text.accumulatedText}\n\n---\n${errorLine}`
+            : errorLine;
         try {
             if (this.cardKit.cardMessageId) {
                 const terminalContent = prepareTerminalCardContent({
@@ -776,6 +847,8 @@ class StreamingCardController {
         if (emptyReply) {
             log.warn('reply completed without visible text, rendering an error card with retry');
         }
+        // Only pay for the lookup when we are about to show a failure.
+        const modelError = emptyReply ? await this.getLastModelError() : undefined;
         let fallbackText = displayText;
         try {
             if (this.cardKit.cardMessageId) {
@@ -817,7 +890,7 @@ class StreamingCardController {
                     text: answerMoved
                         ? exports.ANSWER_MOVED_NOTICE
                         : emptyReply
-                            ? exports.EMPTY_REPLY_ERROR_TEXT
+                            ? (0, exports.formatModelErrorText)(modelError)
                             : terminalContent.text,
                     reasoningText: terminalContent.reasoningText,
                     reasoningElapsedMs: this.reasoning.reasoningElapsedMs || undefined,
