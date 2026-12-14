@@ -80,3 +80,19 @@ describe("2027 statutory holidays", () => {
     expect(marks("2027-10-08T02:00:00Z")[0]).toBe("DeepSeek:peak");
   });
 });
+
+describe("2026 table matches the official notice", () => {
+  it("covers the full 春节 and 国庆 windows", () => {
+    // 春节 2/15-2/23 (9 days); 10/8 is an ordinary working day, not a holiday.
+    for (const day of ["2026-02-15", "2026-02-23"]) {
+      expect(marks(`${day}T02:00:00Z`)[0]).toBe("DeepSeek:off");
+    }
+    expect(marks("2026-10-08T02:00:00Z")[0]).toBe("DeepSeek:peak");
+  });
+
+  it("lists the six make-up workdays from the notice", () => {
+    for (const day of ["2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09", "2026-09-20", "2026-10-10"]) {
+      expect(marks(`${day}T02:00:00Z`)[0]).toBe("DeepSeek:peak");
+    }
+  });
+});
