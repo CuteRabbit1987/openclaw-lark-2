@@ -127,3 +127,40 @@ describe("footer runtime segments", () => {
     expect(modelZh).toEqual([]);
   });
 });
+
+describe("footer peak marker", () => {
+  it("appends the vendor marker right after the cost", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, peak: true },
+      metrics: { ...TURN_METRICS, provider: "deepseek", model: "deepseek-flash" },
+      elapsedMs: 12300,
+      isError: false,
+      isAborted: false,
+    });
+    const costIndex = primaryZh.findIndex((part: string) => part.startsWith("¥"));
+    expect(costIndex).toBeGreaterThan(-1);
+    expect(primaryZh[costIndex + 1]).toMatch(/^DeepSeek (峰|谷)$/);
+  });
+
+  it("stays quiet for providers without time-based pricing", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, peak: true },
+      metrics: { ...TURN_METRICS, provider: "minimax" },
+      elapsedMs: 12300,
+      isError: false,
+      isAborted: false,
+    });
+    expect(primaryZh.some((part: string) => part.includes("峰") || part.includes("谷"))).toBe(false);
+  });
+
+  it("can be switched off", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, peak: false },
+      metrics: { ...TURN_METRICS, provider: "deepseek", model: "deepseek-flash" },
+      elapsedMs: 12300,
+      isError: false,
+      isAborted: false,
+    });
+    expect(primaryZh.some((part: string) => part.includes("DeepSeek"))).toBe(false);
+  });
+});

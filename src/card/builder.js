@@ -27,6 +27,7 @@ exports.countCardElements = countCardElements;
 exports.estimateCardBytes = estimateCardBytes;
 exports.toCardKit2 = toCardKit2;
 const markdown_style_1 = require("./markdown-style.js");
+const peak_pricing_1 = require("../core/peak-pricing.js");
 const tool_use_display_1 = require("./tool-use-display.js");
 // ---------------------------------------------------------------------------
 // Constants
@@ -260,6 +261,15 @@ function formatFooterRuntimeSegments(params) {
         const label = value < 0.01 ? `${symbol}${value.toFixed(4)}` : value < 1 ? `${symbol}${value.toFixed(3)}` : `${symbol}${value.toFixed(2)}`;
         primaryZh.push(label);
         primaryEn.push(label);
+        // Time-based pricing: only the vendors that actually bill this model.
+        if (footer?.peak !== false) {
+            const marks = (0, peak_pricing_1.describePeakState)({ provider: metrics?.provider });
+            if (marks.length > 0) {
+                const zh = marks.map((m) => `${m.label} ${m.peak ? '峰' : '谷'}`).join(' / ');
+                primaryZh.push(zh);
+                primaryEn.push(zh);
+            }
+        }
     }
     // The provider belongs with the model, not next to it: `minimax` alone said
     // nothing, `minimax/deepseek-flash` says which route produced this reply.

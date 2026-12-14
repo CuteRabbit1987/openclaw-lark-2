@@ -34,6 +34,7 @@ exports.DEFAULT_FOOTER_CONFIG = {
     thinking: true,
     quota: true,
     quotaTtlMs: 60000,
+    peak: true,
 };
 // ---------------------------------------------------------------------------
 // Resolver
@@ -61,5 +62,6 @@ function resolveFooterConfig(cfg) {
         thinking: cfg.thinking ?? exports.DEFAULT_FOOTER_CONFIG.thinking,
         quota: cfg.quota ?? exports.DEFAULT_FOOTER_CONFIG.quota,
         quotaTtlMs: cfg.quotaTtlMs ?? exports.DEFAULT_FOOTER_CONFIG.quotaTtlMs,
+        peak: cfg.peak ?? exports.DEFAULT_FOOTER_CONFIG.peak,
     };
 }
