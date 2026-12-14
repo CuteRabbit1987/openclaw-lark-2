@@ -156,3 +156,28 @@ describe("footer peak marker", () => {
     expect(primaryZh.some((part: string) => part.includes("DeepSeek"))).toBe(false);
   });
 });
+
+describe("footer metrics gate", () => {
+  // The controller only fetches metrics when this predicate holds, so a footer
+  // that shows cost or thinking must also trigger the lookup.
+  it("keeps fetching when only cost, thinking or quota are on", async () => {
+    const { StreamingCardController } = require("../../src/card/streaming-card-controller.js");
+    const deps = {
+      cfg: {},
+      agentId: "main",
+      sessionKey: "s",
+      chatId: "c",
+      resolvedFooter: {
+        status: true, elapsed: true, tokens: false, cache: false, context: false,
+        model: false, provider: false, cost: true,
+        thinking: true, quota: true, peak: true, quotaTtlMs: 60000,
+      },
+    };
+    const controller = Object.create(StreamingCardController.prototype);
+    controller.deps = deps;
+    expect(controller.needsFooterMetrics()).toBe(true);
+
+    controller.deps = { ...deps, resolvedFooter: { ...deps.resolvedFooter, cost: false, thinking: false, quota: false } };
+    expect(controller.needsFooterMetrics()).toBe(false);
+  });
+});

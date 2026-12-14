@@ -177,7 +177,11 @@ class StreamingCardController {
     }
     needsFooterMetrics() {
         const footer = this.deps.resolvedFooter;
-        return footer.tokens || footer.cache || footer.context || footer.model;
+        // Every field below is read from the fetched metrics, so any one of them
+        // being on means the lookup has to run. Cost and thinking do not depend on
+        // tokens/cache, and gating on those alone hid the whole footer line when
+        // a user switched the token fields off.
+        return footer.tokens || footer.cache || footer.context || footer.model || footer.cost || footer.thinking || footer.quota;
     }
     async getFooterSessionMetrics() {
         try {
@@ -296,7 +300,6 @@ class StreamingCardController {
             return undefined;
         }
     }
-    /** Resolve a model's context window from cfg.models.providers. */
     readThinkingLevel(db, sessionKey) {
         try {
             const row = db.prepare('SELECT entry_json FROM session_nodes WHERE lower(session_key) = ? LIMIT 1').get(sessionKey);
@@ -322,6 +325,7 @@ class StreamingCardController {
             return undefined;
         }
     }
+    /** Resolve a model's context window from cfg.models.providers. */
     resolveContextWindow(provider, model) {
         try {
             const providers = this.deps.cfg?.models?.providers ?? {};

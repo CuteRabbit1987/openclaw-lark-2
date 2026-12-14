@@ -118,6 +118,23 @@ export interface FooterSessionMetrics {
     totalTokensFresh?: boolean;
     contextTokens?: number;
     model?: string;
+    provider?: string;
+    agentId?: string;
+    /** Model calls that make up this turn (tool loops issue several). */
+    calls?: number;
+    /** Prompt size of the newest call — the real context load. */
+    contextUsed?: number;
+    /** Turn cost in USD, summed over every call in the run. */
+    costTotal?: number;
+    /** Model catalog says this model reasons; absent when unknown. */
+    thinkingSupported?: boolean;
+    /** The session's own thinking level, e.g. `medium`. */
+    thinkingLevel?: string;
+    /** Remaining MiniMax plan quota, when the provider offers one. */
+    quota?: {
+        fiveHour?: number;
+        weekly?: number;
+    };
 }
 export interface StreamingCardDeps {
     cfg: ClawdbotConfig;

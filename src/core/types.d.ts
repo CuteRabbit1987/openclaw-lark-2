@@ -45,6 +45,14 @@ export interface FeishuFooterConfig {
     cache?: boolean;
     context?: boolean;
     model?: boolean;
+    provider?: boolean;
+    cost?: boolean;
+    costCurrency?: 'USD' | 'CNY';
+    costRate?: number;
+    thinking?: boolean;
+    quota?: boolean;
+    quotaTtlMs?: number;
+    peak?: boolean;
 }
 /** Common fields shared by all resolved account states. */
 interface LarkAccountBase {

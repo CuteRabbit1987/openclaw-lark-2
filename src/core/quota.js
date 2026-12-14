@@ -8,18 +8,16 @@
  * and keeps the answer for a minute — one request per minute at most.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MINIMAX_PROVIDER_IDS = void 0;
 exports.isMinimaxProvider = isMinimaxProvider;
 exports.fetchMinimaxQuota = fetchMinimaxQuota;
-exports.clearQuotaCache = clearQuotaCache;
 const node_os_1 = require("node:os");
 const node_path_1 = require("node:path");
 /** Provider ids that share the same MiniMax quota surface. */
-exports.MINIMAX_PROVIDER_IDS = ['minimax', 'minimax-cn', 'minimax-portal', 'minimax-portal-cn'];
+const MINIMAX_PROVIDER_IDS = ['minimax', 'minimax-cn', 'minimax-portal', 'minimax-portal-cn'];
 const REQUEST_TIMEOUT_MS = 3000;
 const cache = new Map();
 function isMinimaxProvider(provider) {
-    return typeof provider === 'string' && exports.MINIMAX_PROVIDER_IDS.includes(provider.trim().toLowerCase());
+    return typeof provider === 'string' && MINIMAX_PROVIDER_IDS.includes(provider.trim().toLowerCase());
 }
 /** Read a managed secret straight from the state store as a last resort. */
 function readSecretStore(name) {
@@ -150,8 +148,4 @@ async function fetchMinimaxQuota(params) {
     finally {
         clearTimeout(timer);
     }
-}
-/** Drop cached quota (tests and manual refresh). */
-function clearQuotaCache() {
-    cache.clear();
 }

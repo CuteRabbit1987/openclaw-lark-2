@@ -255,7 +255,7 @@ function formatFooterRuntimeSegments(params) {
     if (footer?.cost && typeof metrics?.costTotal === 'number') {
         const cost = metrics.costTotal;
         const cny = footer?.costCurrency === 'CNY';
-        const rate = typeof footer?.costRate === 'number' && footer.costRate > 0 ? footer.costRate : 7.2;
+        const rate = typeof footer?.costRate === 'number' && footer.costRate > 0 ? footer.costRate : 7.0;
         const value = cny ? cost * rate : cost;
         const symbol = cny ? '¥' : '$';
         const label = value < 0.01 ? `${symbol}${value.toFixed(4)}` : value < 1 ? `${symbol}${value.toFixed(3)}` : `${symbol}${value.toFixed(2)}`;
@@ -263,7 +263,7 @@ function formatFooterRuntimeSegments(params) {
         primaryEn.push(label);
         // Time-based pricing: only the vendors that actually bill this model.
         if (footer?.peak !== false) {
-            const marks = (0, peak_pricing_1.describePeakState)({ provider: metrics?.provider });
+            const marks = (0, peak_pricing_1.describePeakState)();
             if (marks.length > 0) {
                 const zh = marks.map((m) => `${m.label} ${m.peak ? '峰' : '谷'}`).join(' / ');
                 primaryZh.push(zh);

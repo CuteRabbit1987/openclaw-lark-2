@@ -6,16 +6,16 @@ const { describePeakState } = require("../../src/core/peak-pricing.js");
 const at = (iso: string) => new Date(iso);
 /** Both sellers are always reported, in a fixed order. */
 const marks = (iso: string) =>
-  describePeakState({ provider: "minimax", now: at(iso) })
+  describePeakState({ now: at(iso) })
     .map((m: { label: string; peak: boolean }) => `${m.label}:${m.peak ? "peak" : "off"}`);
 
 describe("peak pricing windows", () => {
-  it("reports both sellers regardless of which one serves the reply", () => {
-    expect(describePeakState({ provider: "deepseek", now: at("2026-12-14T02:00:00Z") })).toEqual([
+  it("reports both sellers in a fixed order", () => {
+    expect(describePeakState({ now: at("2026-12-14T02:00:00Z") })).toEqual([
       { id: "deepseek", label: "DeepSeek", peak: true },
       { id: "ollama", label: "Ollama", peak: false },
     ]);
-    expect(describePeakState({ provider: "open-design", now: at("2026-12-14T02:00:00Z") })).toHaveLength(2);
+    expect(describePeakState({ now: at("2026-12-14T02:00:00Z") })).toHaveLength(2);
   });
 
   it("marks DeepSeek peak on weekday Beijing working hours", () => {

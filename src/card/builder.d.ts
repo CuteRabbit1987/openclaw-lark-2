@@ -98,6 +98,13 @@ export declare function formatFooterRuntimeSegments(params: {
         cache?: boolean;
         context?: boolean;
         model?: boolean;
+        provider?: boolean;
+        cost?: boolean;
+        costCurrency?: 'USD' | 'CNY';
+        costRate?: number;
+        thinking?: boolean;
+        quota?: boolean;
+        peak?: boolean;
     };
     metrics?: FooterSessionMetrics;
     elapsedMs?: number;
@@ -108,6 +115,8 @@ export declare function formatFooterRuntimeSegments(params: {
     primaryEn: string[];
     detailZh: string[];
     detailEn: string[];
+    modelZh: string[];
+    modelEn: string[];
 };
 /**
  * Build a full Feishu Interactive Message Card JSON object for the

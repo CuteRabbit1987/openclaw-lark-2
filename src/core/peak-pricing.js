@@ -2,19 +2,18 @@
 /**
  * Peak / off-peak windows for the DeepSeek family, as published by each seller.
  *
- * A seller only matters when the current model is actually billed at its rates,
- * so the footer marks the vendor that serves the running model (the two windows
- * overlap badly, and a marker for a vendor you are not paying is noise).
- *
- * Times are Beijing time (UTC+8); weekday windows skip the seller's holidays.
+ * Both sellers are always reported so the two windows can be compared at a
+ * glance; they barely overlap, and knowing which one is cheap right now is the
+ * point. Each vendor states its own time base: DeepSeek publishes Beijing time
+ * and observes Chinese holidays, Ollama publishes UTC.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PEAK_VENDORS = void 0;
-exports.resolvePeakVendors = resolvePeakVendors;
 exports.describePeakState = describePeakState;
 const BEIJING_OFFSET_MIN = 480;
 /**
- * `windows` are half-open [startMin, endMin) in minutes of the Beijing day.
+ * `windows` are half-open [startMin, endMin) in minutes of the vendor's own
+ * time base: Beijing day for DeepSeek, UTC day for Ollama.
  *
  * - DeepSeek official: weekday 09:00-12:00 and 14:00-18:00, excluding Chinese
  *   statutory holidays; weekends and holidays are off-peak all day.
@@ -36,21 +35,6 @@ exports.PEAK_VENDORS = [
         skipChineseHolidays: false,
     },
 ];
-/**
- * Map a provider id to the sellers whose rates it bills at.
- *
- * `deepseek` is DeepSeek's own endpoint; `ollama` (and the `ollama-cloud` alias)
- * resell the same model. A proxy or an unrelated provider returns nothing, and
- * the footer stays quiet.
- */
-function resolvePeakVendors(provider) {
-    const id = typeof provider === 'string' ? provider.trim().toLowerCase() : '';
-    if (!id)
-        return exports.PEAK_VENDORS;
-    // The markers are informational: show both sellers' current window and let
-    // the reader compare them, regardless of which one serves this reply.
-    return exports.PEAK_VENDORS;
-}
 /** Beijing calendar parts for an instant, plus weekday and minutes-of-day. */
 function beijingParts(now) {
     const shifted = new Date(now.getTime() + BEIJING_OFFSET_MIN * 60000);
@@ -90,11 +74,7 @@ function isChineseHoliday(dateKey) {
 function isChineseMakeupWorkday(dateKey) {
     return CN_MAKEUP_WORKDAYS.has(dateKey);
 }
-/**
- * Whether `vendor` bills at peak rates right now.
- *
- * Returns `undefined` for a vendor we cannot judge (no rules, no holidays data).
- */
+/** Whether `vendor` bills at peak rates right now. */
 function isPeak(vendor, now) {
     if (vendor.utcBased) {
         // Ollama publishes its window in UTC, so judge the instant in UTC — no
@@ -118,18 +98,10 @@ function isPeak(vendor, now) {
         return false;
     return vendor.windows.some(([start, end]) => parts.minutes >= start && parts.minutes < end);
 }
-/**
- * Peak / off-peak markers for the vendors that bill the running model.
- *
- * Empty when the provider is neither DeepSeek nor Ollama, so nothing is shown
- * for models that have no time-based pricing at all.
- */
+/** Peak / off-peak markers for both sellers, in a fixed order. */
 function describePeakState(params) {
     const now = params?.now ?? new Date();
-    const vendors = resolvePeakVendors(params?.provider);
-    if (vendors.length === 0)
-        return [];
-    return vendors.map((vendor) => {
+    return exports.PEAK_VENDORS.map((vendor) => {
         const peak = isPeak(vendor, now);
         return { id: vendor.id, label: vendor.label, peak };
     });
