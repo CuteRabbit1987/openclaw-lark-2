@@ -6,63 +6,59 @@ const { StreamingCardController } = require("../../src/card/streaming-card-contr
 const makeController = () => {
   const controller = Object.create(StreamingCardController.prototype);
   controller.dispatchStartTime = 1_000;
-  controller.generation = { segments: [], current: null, nextStart: null, boundary: true };
+  controller.generation = {
+    segments: [],
+    current: null,
+    nextStart: null,
+    boundary: true,
+    lastEventAt: null,
+  };
+  controller.recordGenerationDiagnostics = () => {};
   return controller;
 };
 
 describe("generation stats", () => {
-  it("measures the wait to the first token and the speed of the answer", () => {
+  it("counts a thinking token as the call's first response", () => {
     const c = makeController();
-    // One call: first token 300ms after the turn started.
-    c.noteAnswerChunk(10, 1_300);
-    c.noteAnswerChunk(50, 1_800);
-    c.noteAnswerChunk(120, 2_300);
-    const stats = c.computeGenerationStats([{ output: 100, reasoning: 20 }]);
-    expect(stats.latencyMs).toBe(300);
-    // 80 answer tokens over 1.0s of streaming.
-    expect(stats.tokensPerSec).toBeCloseTo(80, 5);
+    c.noteStreamEvent(undefined, 1_800); // thinking starts at 800ms
+    c.noteStreamEvent(40, 2_500);        // answer text follows
+    c.noteStreamEvent(300, 4_300);
+    const stats = c.computeGenerationStats([{ output: 300, reasoning: 120 }]);
+    expect(stats.latencyMs).toBe(800);
+    // 300 tokens over 2.5s of thinking plus answering.
+    expect(stats.tokensPerSec).toBeCloseTo(120, 5);
   });
 
-  it("averages the waits and skips tool time between calls", () => {
+  it("stops the clock when the model answers with a tool call", () => {
     const c = makeController();
-    c.noteAnswerChunk(10, 1_300);
-    c.noteAnswerChunk(120, 2_300);
-    // A tool runs for a while, then the second call starts.
-    c.generation.nextStart = 9_000;
+    // Call 1 answers with a tool call after 400ms; the tool then runs for a while.
+    c.noteStreamEvent(undefined, 1_400);
     c.closeGenerationSegment();
-    c.noteAnswerChunk(5, 9_800);
-    c.noteAnswerChunk(90, 10_300);
-    const stats = c.computeGenerationStats([
-      { output: 100, reasoning: 20 },
-      { output: 60, reasoning: 0 },
-    ]);
-    // Waits of 300ms and 800ms; the 6.7s tool gap is not counted as latency.
-    expect(stats.latencyMs).toBe(550);
-    // (80 + 60) tokens over (1.0s + 0.5s).
-    expect(stats.tokensPerSec).toBeCloseTo(93.33, 1);
-  });
-
-  it("does not count a tool run as model latency", () => {
-    const c = makeController();
-    // The turn spent 30s in a tool before the model could answer at all.
-    c.generation.lastToolEndAt = 31_000;
+    // Call 2 starts once the run shows life again.
+    c.generation.lastEventAt = 31_000;
     c.generation.nextStart = 31_000;
-    c.noteAnswerChunk(50, 31_500);
-    c.noteAnswerChunk(500, 32_500);
-    const stats = c.computeGenerationStats([{ output: 200, reasoning: 0 }]);
+    c.noteStreamEvent(20, 31_600);
+    c.noteStreamEvent(260, 32_600);
+    const stats = c.computeGenerationStats([
+      { output: 40, reasoning: 30 },
+      { output: 220, reasoning: 60 },
+    ]);
+    // Waits of 400ms and 600ms; the 30s tool run is nobody's latency.
     expect(stats.latencyMs).toBe(500);
-    expect(stats.tokensPerSec).toBeCloseTo(200, 5);
+    // The first call answered in one event, so only the second has a window:
+    // its 220 tokens over 1.0s.
+    expect(stats.tokensPerSec).toBeCloseTo(220, 5);
   });
 
-  it("drops a call that never streamed text", () => {
+  it("drops a call that produced a single event", () => {
     const c = makeController();
-    c.noteAnswerChunk(10, 1_300); // single chunk, no window
+    c.noteStreamEvent(50, 1_300);
     const stats = c.computeGenerationStats([{ output: 100, reasoning: 0 }]);
     expect(stats.latencyMs).toBe(300);
     expect(stats.tokensPerSec).toBeUndefined();
   });
 
-  it("gives nothing for a turn with no answer text", () => {
+  it("gives nothing for a turn with no stream at all", () => {
     const c = makeController();
     expect(c.computeGenerationStats([])).toEqual({});
   });

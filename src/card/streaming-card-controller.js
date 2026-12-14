@@ -234,44 +234,48 @@ class StreamingCardController {
     disposeShutdownHook = null;
     dispatchStartTime = Date.now();
     // ---- Stream timing (latency / throughput) ----
-    // One "segment" is one model call's visible answer text. A tool call or a
-    // shrinking stream closes the current segment, so a turn that loops through
-    // tools is measured call by call instead of as one long blur.
+    // One "segment" is one model call, from its first response of any kind —
+    // a thinking token, a tool call or answer text — to its last. A tool call or
+    // a shrinking stream closes it, so a turn that loops through tools is
+    // measured call by call instead of as one long blur.
     generation = {
         segments: [],
         current: null,
         /** When the next model call's request went out, as far as the channel can tell. */
         nextStart: null,
         boundary: true,
-        /** When the last tool finished; a tool run before any text is not model latency. */
-        lastToolEndAt: null,
+        /** The most recent sign of life from the run; the closest proxy for "request sent". */
+        lastEventAt: null,
     };
     // ---- Injected dependencies ----
     deps;
     elapsed() {
         return Date.now() - this.dispatchStartTime;
     }
-    /** Record the arrival of an answer chunk; starts a segment when needed. */
-    noteAnswerChunk(chars, now = Date.now()) {
+    /**
+     * Record a sign of life from the model — a thinking token, a tool call or an
+     * answer chunk — and open a segment if this is the call's first one.
+     */
+    noteStreamEvent(chars, now = Date.now()) {
         const gen = this.generation;
         const size = Number.isFinite(chars) ? Math.max(0, chars) : 0;
         if (!gen.current || gen.boundary) {
-            // The first call starts with the turn; later ones start when their
-            // tool round-trip finished (a channel cannot observe the request
-            // itself, so that is the closest honest proxy).
-            const previous = gen.segments.length > 0 ? gen.segments[gen.segments.length - 1].last : undefined;
-            const turnStart = Math.max(this.dispatchStartTime, gen.lastToolEndAt ?? 0);
-            const fallback = typeof previous === 'number' ? previous : turnStart;
-            const start = typeof gen.nextStart === 'number' ? gen.nextStart : fallback;
+            // The request itself is invisible here. The first call starts with the
+            // turn; later ones start once the run shows life again after the tool.
+            const start = typeof gen.nextStart === 'number'
+                ? gen.nextStart
+                : (gen.lastEventAt ?? this.dispatchStartTime);
             gen.segments.push({ start, first: now, last: now, chunks: 1, chars: size });
             gen.current = gen.segments[gen.segments.length - 1];
             gen.boundary = false;
+            gen.lastEventAt = now;
             return;
         }
         gen.current.last = now;
         gen.current.chunks += 1;
         // Partial text is cumulative, so the largest length is the call's output.
         gen.current.chars = Math.max(gen.current.chars ?? 0, size);
+        gen.lastEventAt = now;
     }
     /** A tool call (or a new message) ends the current model call's text. */
     closeGenerationSegment() {
@@ -279,13 +283,13 @@ class StreamingCardController {
         this.generation.boundary = true;
     }
     /**
-     * Average time to the first visible token, and tokens per second over the
-     * time actually spent generating.
+     * Average wait for a model call's first response, and tokens per second over
+     * the time that call spent producing them.
      *
-     * Speed deliberately excludes the wait for the first token and every tool
-     * round-trip: dividing by wall time would report the harness, not the model.
-     * Thinking tokens are removed from the numerator because the window only
-     * covers answer text.
+     * A call's first response can be a thinking token, a tool call or answer
+     * text, so latency ends there and never includes a tool's own run time.
+     * Speed counts every token the call emitted, thinking included, over the
+     * full window from first response to last.
      */
     computeGenerationStats(callUsage) {
         const segments = this.generation.segments;
@@ -295,25 +299,25 @@ class StreamingCardController {
             .map((s) => s.first - s.start)
             .filter((ms) => Number.isFinite(ms) && ms >= 0);
         const latencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : undefined;
-        // Each call's answer tokens: what it produced minus what it thought.
         const usage = Array.isArray(callUsage) ? callUsage : [];
-        let answerTokens;
+        // Every token the call emitted, thinking included: it is generation work.
+        let callTokens;
         if (usage.length === segments.length) {
-            answerTokens = usage.map((u) => Math.max(0, (u?.output ?? 0) - (u?.reasoning ?? 0)));
+            callTokens = usage.map((u) => Math.max(0, u?.output ?? 0));
         }
         else if (usage.length > 0 && segments.length > 0) {
             // The call/segment counts disagree (a call that only emitted tool
             // arguments produces no text), so share the turn's output by the
             // characters each segment actually streamed.
-            const totalAnswer = usage.reduce((sum, u) => sum + Math.max(0, (u?.output ?? 0) - (u?.reasoning ?? 0)), 0);
+            const totalAnswer = usage.reduce((sum, u) => sum + Math.max(0, u?.output ?? 0), 0);
             const chars = segments.map((s) => (typeof s.chars === 'number' ? s.chars : 0));
             const totalChars = chars.reduce((a, b) => a + b, 0);
-            answerTokens = totalChars > 0
+            callTokens = totalChars > 0
                 ? chars.map((c) => (totalAnswer * c) / totalChars)
                 : undefined;
         }
         let tokensPerSec;
-        if (answerTokens) {
+        if (callTokens) {
             let ms = 0;
             let tokens = 0;
             segments.forEach((s, i) => {
@@ -322,7 +326,7 @@ class StreamingCardController {
                 if (s.chunks < 2 || window < 50)
                     return;
                 ms += window;
-                tokens += answerTokens[i] ?? 0;
+                tokens += callTokens[i] ?? 0;
             });
             if (ms >= 500 && tokens > 0)
                 tokensPerSec = tokens / (ms / 1000);
@@ -334,7 +338,7 @@ class StreamingCardController {
             stats.tokensPerSec = tokensPerSec;
         // One line per turn: how the stream actually arrived. Without it a
         // missing speed or a surprising wait cannot be diagnosed after the fact.
-        log.info('generation stats', {
+        this.recordGenerationDiagnostics({
             latencyMs: latencyMs != null ? Math.round(latencyMs) : undefined,
             tokensPerSec: tokensPerSec != null ? Math.round(tokensPerSec) : undefined,
             segments: segments.map((s) => ({
@@ -346,6 +350,15 @@ class StreamingCardController {
             calls: usage.length,
         });
         return stats;
+    }
+    /** Append the turn's stream shape to a small file for later diagnosis. */
+    recordGenerationDiagnostics(payload) {
+        try {
+            require('node:fs').appendFileSync('/tmp/openclaw-generation.log', `${new Date().toISOString()} ${JSON.stringify(payload)}\n`);
+        }
+        catch {
+            // diagnostics are best-effort
+        }
     }
     needsFooterMetrics() {
         const footer = this.deps.resolvedFooter;
@@ -790,6 +803,8 @@ class StreamingCardController {
             this.reasoning.reasoningStartTime = Date.now();
         }
         this.reasoning.isReasoningPhase = true;
+        // A thinking token is the call's first response whenever it arrives first.
+        this.noteStreamEvent();
         const split = (0, builder_1.splitReasoningText)(rawText);
         this.reasoning.accumulatedReasoningText = split.reasoningText ?? rawText;
         await this.throttledCardUpdate();
@@ -801,12 +816,16 @@ class StreamingCardController {
         // Timing comes before the display gate: a hidden tool panel must not
         // stop the turn from being measured.
         if (phase === 'start') {
+            // The model answered with a tool call: that counts as its first (and
+            // last) response for this call, so the tool's own run time is never
+            // charged to model latency.
+            this.noteStreamEvent();
             this.closeGenerationSegment();
         }
         else if (phase === 'end' || phase === 'result' || phase === 'error') {
             // The next model call goes out now, as far as this side can tell.
+            this.generation.lastEventAt = Date.now();
             this.generation.nextStart = Date.now();
-            this.generation.lastToolEndAt = Date.now();
             this.closeGenerationSegment();
         }
         if (!this.shouldDisplayToolUse)
@@ -898,7 +917,7 @@ class StreamingCardController {
         }
         this.text.lastPartialText = text;
         this.text.accumulatedText = this.text.streamingPrefix ? this.text.streamingPrefix + '\n\n' + text : text;
-        this.noteAnswerChunk(text.length);
+        this.noteStreamEvent(text.length);
         // NO_REPLY 缓冲
         if (!this.text.streamingPrefix && reply_runtime_1.SILENT_REPLY_TOKEN.startsWith(this.text.accumulatedText.trim())) {
             log.debug('onPartialReply: buffering NO_REPLY prefix');
