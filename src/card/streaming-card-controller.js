@@ -233,10 +233,102 @@ class StreamingCardController {
     cardCreationPromise = null;
     disposeShutdownHook = null;
     dispatchStartTime = Date.now();
+    // ---- Stream timing (latency / throughput) ----
+    // One "segment" is one model call's visible answer text. A tool call or a
+    // shrinking stream closes the current segment, so a turn that loops through
+    // tools is measured call by call instead of as one long blur.
+    generation = {
+        segments: [],
+        current: null,
+        /** When the next model call's request went out, as far as the channel can tell. */
+        nextStart: null,
+        boundary: true,
+    };
     // ---- Injected dependencies ----
     deps;
     elapsed() {
         return Date.now() - this.dispatchStartTime;
+    }
+    /** Record the arrival of an answer chunk; starts a segment when needed. */
+    noteAnswerChunk(chars, now = Date.now()) {
+        const gen = this.generation;
+        const size = Number.isFinite(chars) ? Math.max(0, chars) : 0;
+        if (!gen.current || gen.boundary) {
+            // The first call starts with the turn; later ones start when their
+            // tool round-trip finished (a channel cannot observe the request
+            // itself, so that is the closest honest proxy).
+            const fallback = gen.segments.length === 0 ? this.dispatchStartTime : now;
+            const start = typeof gen.nextStart === 'number' ? gen.nextStart : fallback;
+            gen.segments.push({ start, first: now, last: now, chunks: 1, chars: size });
+            gen.current = gen.segments[gen.segments.length - 1];
+            gen.boundary = false;
+            return;
+        }
+        gen.current.last = now;
+        gen.current.chunks += 1;
+        // Partial text is cumulative, so the largest length is the call's output.
+        gen.current.chars = Math.max(gen.current.chars ?? 0, size);
+    }
+    /** A tool call (or a new message) ends the current model call's text. */
+    closeGenerationSegment() {
+        this.generation.current = null;
+        this.generation.boundary = true;
+    }
+    /**
+     * Average time to the first visible token, and tokens per second over the
+     * time actually spent generating.
+     *
+     * Speed deliberately excludes the wait for the first token and every tool
+     * round-trip: dividing by wall time would report the harness, not the model.
+     * Thinking tokens are removed from the numerator because the window only
+     * covers answer text.
+     */
+    computeGenerationStats(callUsage) {
+        const segments = this.generation.segments;
+        if (!segments || segments.length === 0)
+            return {};
+        const latencies = segments
+            .map((s) => s.first - s.start)
+            .filter((ms) => Number.isFinite(ms) && ms >= 0);
+        const latencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : undefined;
+        // Each call's answer tokens: what it produced minus what it thought.
+        const usage = Array.isArray(callUsage) ? callUsage : [];
+        let answerTokens;
+        if (usage.length === segments.length) {
+            answerTokens = usage.map((u) => Math.max(0, (u?.output ?? 0) - (u?.reasoning ?? 0)));
+        }
+        else if (usage.length > 0 && segments.length > 0) {
+            // The call/segment counts disagree (a call that only emitted tool
+            // arguments produces no text), so share the turn's output by the
+            // characters each segment actually streamed.
+            const totalAnswer = usage.reduce((sum, u) => sum + Math.max(0, (u?.output ?? 0) - (u?.reasoning ?? 0)), 0);
+            const chars = segments.map((s) => (typeof s.chars === 'number' ? s.chars : 0));
+            const totalChars = chars.reduce((a, b) => a + b, 0);
+            answerTokens = totalChars > 0
+                ? chars.map((c) => (totalAnswer * c) / totalChars)
+                : undefined;
+        }
+        let tokensPerSec;
+        if (answerTokens) {
+            let ms = 0;
+            let tokens = 0;
+            segments.forEach((s, i) => {
+                const window = s.last - s.first;
+                // A single chunk tells us nothing about streaming speed.
+                if (s.chunks < 2 || window < 50)
+                    return;
+                ms += window;
+                tokens += answerTokens[i] ?? 0;
+            });
+            if (ms >= 500 && tokens > 0)
+                tokensPerSec = tokens / (ms / 1000);
+        }
+        const stats = {};
+        if (latencyMs != null)
+            stats.latencyMs = latencyMs;
+        if (tokensPerSec != null)
+            stats.tokensPerSec = tokensPerSec;
+        return stats;
     }
     needsFooterMetrics() {
         const footer = this.deps.resolvedFooter;
@@ -293,6 +385,7 @@ class StreamingCardController {
                 let calls = 0;
                 let contextUsed;
                 let msg;
+                const callUsage = [];
                 for (const ev of events) {
                     const m = ev?.message ?? {};
                     const u = m.usage;
@@ -300,6 +393,10 @@ class StreamingCardController {
                         continue;
                     calls += 1;
                     msg = m;
+                    callUsage.push({
+                        output: typeof u.output === 'number' ? u.output : undefined,
+                        reasoning: typeof u.reasoningTokens === 'number' ? u.reasoningTokens : 0,
+                    });
                     if (typeof u.input === 'number')
                         inputSum += u.input;
                     if (typeof u.output === 'number')
@@ -339,6 +436,9 @@ class StreamingCardController {
                 const modelCfg = this.resolveModelConfig(msg.provider, msg.model);
                 metrics.thinkingSupported = modelCfg ? modelCfg.reasoning === true : undefined;
                 metrics.thinkingLevel = this.readThinkingLevel(db, sessionKey);
+                // Latency and throughput are measured from the stream itself;
+                // the transcript only supplies each call's token count.
+                Object.assign(metrics, this.computeGenerationStats(callUsage));
                 if (this.deps.resolvedFooter?.quota && (0, quota_1.isMinimaxProvider)(msg.provider)) {
                     metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
                         provider: msg.provider,
@@ -680,9 +780,19 @@ class StreamingCardController {
     async onToolStart(payload) {
         if (!this.shouldProceed('onToolStart'))
             return;
+        const phase = payload.phase ?? 'start';
+        // Timing comes before the display gate: a hidden tool panel must not
+        // stop the turn from being measured.
+        if (phase === 'start') {
+            this.closeGenerationSegment();
+        }
+        else if (phase === 'end' || phase === 'result' || phase === 'error') {
+            // The next model call goes out now, as far as this side can tell.
+            this.generation.nextStart = Date.now();
+            this.closeGenerationSegment();
+        }
         if (!this.shouldDisplayToolUse)
             return;
-        const phase = payload.phase ?? 'start';
         // 把工具生命周期写入 trace store，卡片才能渲染出"正在调用什么工具"的步骤。
         if (phase === 'start') {
             (0, tool_use_trace_store_1.recordToolUseStart)({
@@ -765,9 +875,12 @@ class StreamingCardController {
         // 检测回复边界：文本长度缩短 → 新回复开始
         if (this.text.lastPartialText && text.length < this.text.lastPartialText.length) {
             this.text.streamingPrefix += (this.text.streamingPrefix ? '\n\n' : '') + this.text.lastPartialText;
+            // Shrinking means a new message started: the previous call's text ended.
+            this.closeGenerationSegment();
         }
         this.text.lastPartialText = text;
         this.text.accumulatedText = this.text.streamingPrefix ? this.text.streamingPrefix + '\n\n' + text : text;
+        this.noteAnswerChunk(text.length);
         // NO_REPLY 缓冲
         if (!this.text.streamingPrefix && reply_runtime_1.SILENT_REPLY_TOKEN.startsWith(this.text.accumulatedText.trim())) {
             log.debug('onPartialReply: buffering NO_REPLY prefix');

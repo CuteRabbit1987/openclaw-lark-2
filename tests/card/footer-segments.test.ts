@@ -17,6 +17,9 @@ const FOOTER = {
   thinking: true,
   quota: true,
   quotaTtlMs: 60000,
+  peak: true,
+  latency: true,
+  speed: true,
 };
 
 /** One turn = three model calls; the sums describe the turn. */
@@ -47,9 +50,9 @@ const render = (metrics: Record<string, unknown>, overrides: Record<string, unkn
   });
 
 describe("footer runtime segments", () => {
-  it("lays the turn out across three lines", () => {
+  it("lays the turn out across four lines", () => {
     // Peak markers are covered separately; switch them off to pin the layout.
-    const { primaryZh, detailZh, modelZh } = render(TURN_METRICS, {
+    const { primaryZh, detailZh, modelZh, ambientZh } = render(TURN_METRICS, {
       footer: { ...FOOTER, peak: false },
     });
     expect(primaryZh).toEqual(["3 次调用", "耗时 12.3s", "¥0.029"]);
@@ -62,8 +65,8 @@ describe("footer runtime segments", () => {
     expect(modelZh).toEqual([
       "minimax/deepseek-flash",
       "思考 medium",
-      "套餐剩余 5h 72% / 周 90%",
     ]);
+    expect(ambientZh).toEqual(["套餐剩余 5h 72% / 周 90%"]);
   });
 
   it("stays quiet when the reply simply completed", () => {
@@ -98,7 +101,7 @@ describe("footer runtime segments", () => {
 
   it("shows whichever quota window the provider reported", () => {
     const weeklyOnly = render({ ...TURN_METRICS, quota: { weekly: 90 } });
-    expect(weeklyOnly.modelZh[2]).toBe("套餐剩余 周 90%");
+    expect(weeklyOnly.ambientZh[0]).toBe("套餐剩余 周 90%");
   });
 
   it("mentions cache writes only when the turn wrote cache", () => {
@@ -119,7 +122,7 @@ describe("footer runtime segments", () => {
 
   it("honours the per-item switches", () => {
     const { primaryZh, detailZh, modelZh } = formatFooterRuntimeSegments({
-      footer: { ...FOOTER, tokens: false, cache: false, context: false, cost: false, model: false, provider: false, elapsed: false, thinking: false, quota: false },
+      footer: { ...FOOTER, tokens: false, cache: false, context: false, cost: false, model: false, provider: false, elapsed: false, thinking: false, quota: false, peak: false, latency: false, speed: false },
       metrics: TURN_METRICS,
       elapsedMs: 12300,
       isError: false,
@@ -132,28 +135,28 @@ describe("footer runtime segments", () => {
 });
 
 describe("footer peak marker", () => {
-  it("appends both sellers' windows right after the cost", () => {
-    const { primaryZh } = formatFooterRuntimeSegments({
+  it("sits on the fourth line, after the plan quota", () => {
+    const { primaryZh, ambientZh } = formatFooterRuntimeSegments({
       footer: { ...FOOTER, peak: true },
-      metrics: { ...TURN_METRICS, provider: "minimax" },
+      metrics: { ...TURN_METRICS, provider: "minimax", quota: { fiveHour: 92, weekly: 85 } },
       elapsedMs: 12300,
       isError: false,
       isAborted: false,
     });
-    const costIndex = primaryZh.findIndex((part: string) => part.startsWith("\u00a5"));
-    expect(costIndex).toBeGreaterThan(-1);
-    expect(primaryZh[costIndex + 1]).toMatch(/^DeepSeek (\u5cf0|\u8c37) \/ Ollama (\u5cf0|\u8c37)$/);
+    expect(primaryZh.some((part: string) => part.includes("DeepSeek"))).toBe(false);
+    expect(ambientZh[0]).toMatch(/^\u5957\u9910\u5269\u4f59 /);
+    expect(ambientZh[1]).toMatch(/^DeepSeek (\u5cf0|\u8c37) \/ Ollama (\u5cf0|\u8c37)$/);
   });
 
   it("can be switched off", () => {
-    const { primaryZh } = formatFooterRuntimeSegments({
+    const { ambientZh } = formatFooterRuntimeSegments({
       footer: { ...FOOTER, peak: false },
       metrics: TURN_METRICS,
       elapsedMs: 12300,
       isError: false,
       isAborted: false,
     });
-    expect(primaryZh.some((part: string) => part.includes("DeepSeek"))).toBe(false);
+    expect(ambientZh.some((part: string) => part.includes("DeepSeek"))).toBe(false);
   });
 });
 
@@ -184,7 +187,7 @@ describe("footer metrics gate", () => {
 
 describe("footer peak marker without a price", () => {
   it("still shows the window when the provider recorded no cost", () => {
-    const { primaryZh } = formatFooterRuntimeSegments({
+    const { primaryZh, ambientZh } = formatFooterRuntimeSegments({
       footer: { ...FOOTER, peak: true },
       metrics: { ...TURN_METRICS, provider: "open-design", model: "deepseek-v4.1-flash", costTotal: undefined },
       elapsedMs: 12300,
@@ -192,6 +195,41 @@ describe("footer peak marker without a price", () => {
       isAborted: false,
     });
     expect(primaryZh.some((part: string) => part.startsWith("\u00a5"))).toBe(false);
-    expect(primaryZh.some((part: string) => /^DeepSeek (\u5cf0|\u8c37) \/ Ollama (\u5cf0|\u8c37)$/.test(part))).toBe(true);
+    expect(ambientZh.some((part: string) => /^DeepSeek (\u5cf0|\u8c37) \/ Ollama (\u5cf0|\u8c37)$/.test(part))).toBe(true);
+  });
+});
+
+describe("footer latency and speed", () => {
+  it("closes the first line, after the cost", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, peak: true },
+      metrics: { ...TURN_METRICS, latencyMs: 3520, tokensPerSec: 120.4 },
+      elapsedMs: 12300,
+      isError: false,
+      isAborted: false,
+    });
+    expect(primaryZh[primaryZh.length - 1]).toBe("\u5ef6\u65f6 3.5s \u00b7 \u901f\u7387 120 /s");
+  });
+
+  it("can be switched off item by item", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER, speed: false },
+      metrics: { ...TURN_METRICS, latencyMs: 3520, tokensPerSec: 120.4 },
+      elapsedMs: 12300,
+      isError: false,
+      isAborted: false,
+    });
+    expect(primaryZh[primaryZh.length - 1]).toBe("\u5ef6\u65f6 3.5s");
+  });
+
+  it("stays away from a failed turn with no stream", () => {
+    const { primaryZh } = formatFooterRuntimeSegments({
+      footer: { ...FOOTER },
+      metrics: { ...TURN_METRICS, latencyMs: undefined, tokensPerSec: undefined },
+      elapsedMs: 12300,
+      isError: true,
+      isAborted: false,
+    });
+    expect(primaryZh.some((part: string) => part.includes("\u5ef6\u65f6"))).toBe(false);
   });
 });
