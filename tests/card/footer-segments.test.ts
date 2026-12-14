@@ -82,7 +82,7 @@ describe("footer runtime segments", () => {
       thinkingLevel: "off",
       quota: undefined,
     });
-    expect(unsupported.modelZh).toEqual(["deepseek/deepseek-flash", "思考 不支持"]);
+    expect(unsupported.modelZh).toEqual(["deepseek/deepseek-flash", "思考 false"]);
 
     const supported = render({ ...TURN_METRICS, provider: "magpie", model: "kiro/claude-opus-5.5", thinkingLevel: "high", quota: undefined });
     expect(supported.modelZh).toEqual(["magpie/kiro/claude-opus-5.5", "思考 high"]);

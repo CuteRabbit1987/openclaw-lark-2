@@ -289,8 +289,8 @@ function formatFooterRuntimeSegments(params) {
             }
         }
         else if (metrics.thinkingSupported === false) {
-            modelZh.push('思考 不支持');
-            modelEn.push('Thinking unsupported');
+            modelZh.push('思考 false');
+            modelEn.push('Thinking false');
         }
     }
     // Plan quota: percentages still available in each window.
