@@ -50,6 +50,21 @@ describe("generation stats", () => {
     expect(stats.tokensPerSec).toBeCloseTo(220, 5);
   });
 
+  it("prefers the transcript's request time over its own anchor", () => {
+    const c = makeController();
+    c.dispatchStartTime = 1_000;          // queue and context assembly start
+    c.noteStreamEvent(undefined, 9_500);  // first sign of life, 8.5s later
+    c.closeGenerationSegment();
+    c.noteStreamEvent(80, 10_000);
+    c.noteStreamEvent(400, 11_000);
+    const stats = c.computeGenerationStats([
+      { output: 120, reasoning: 30, start: 8_000 },  // the request went out here
+      { output: 300, reasoning: 0, start: 9_600 },
+    ]);
+    // 1.5s and 0.4s from each request, not 8.5s from the channel's own anchor.
+    expect(stats.latencyMs).toBeCloseTo(950, 5);
+  });
+
   it("drops a call that produced a single event", () => {
     const c = makeController();
     c.noteStreamEvent(50, 1_300);

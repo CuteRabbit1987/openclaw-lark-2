@@ -93,6 +93,14 @@ function buildFailureText(error, existingText) {
     return `${text}\n\n---\n${reason}`;
 }
 exports.buildFailureText = buildFailureText;
+/** Per-call request times, only when the counts line up one to one. */
+function usageStarts(segments, usage) {
+    if (!Array.isArray(usage) || usage.length !== segments.length)
+        return undefined;
+    const starts = usage.map((u) => u?.start);
+    return starts.every((v) => typeof v === 'number' && Number.isFinite(v)) ? starts : undefined;
+}
+
 /**
  * Decide whether the turn that just ended actually failed.
  *
@@ -295,8 +303,12 @@ class StreamingCardController {
         const segments = this.generation.segments;
         if (!segments || segments.length === 0)
             return {};
+        // When the transcript gives each call's request time, use it: the channel
+        // cannot see the request go out, and its own anchor drags queueing and
+        // context assembly into what is supposed to be a model measurement.
+        const anchored = usageStarts(segments, callUsage);
         const latencies = segments
-            .map((s) => s.first - s.start)
+            .map((s, i) => s.first - (anchored?.[i] ?? s.start))
             .filter((ms) => Number.isFinite(ms) && ms >= 0);
         const latencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : undefined;
         const usage = Array.isArray(callUsage) ? callUsage : [];
@@ -426,6 +438,9 @@ class StreamingCardController {
                     callUsage.push({
                         output: typeof u.output === 'number' ? u.output : undefined,
                         reasoning: typeof u.reasoningTokens === 'number' ? u.reasoningTokens : 0,
+                        // The transcript stamps an assistant entry when the request
+                        // goes out, which is exactly the anchor latency needs.
+                        start: typeof m.timestamp === 'number' ? m.timestamp : undefined,
                     });
                     if (typeof u.input === 'number')
                         inputSum += u.input;
