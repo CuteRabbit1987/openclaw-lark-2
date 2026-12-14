@@ -62,6 +62,7 @@ const dedupe_key_1 = require("../messaging/inbound/dedupe-key.js");
 const lark_ticket_1 = require("../core/lark-ticket.js");
 const lark_logger_1 = require("../core/lark-logger.js");
 const ask_user_gateway_card_1 = require("../card/ask-user-gateway-card.js");
+const builder_1 = require("../card/builder.js");
 const send_1 = require("../messaging/outbound/send.js");
 const model_menu_1 = require("./model-menu.js");
 const lark_client_1 = require("../core/lark-client.js");
@@ -608,6 +609,30 @@ function handleInjectPromptAction(ctx, data) {
 }
 async function handleCardActionEvent(ctx, data) {
     try {
+        // 停止生成按钮：卡片上的物理入口，直接掐断当前回复。
+        // 与文字打断（abort-detect）走同一条链路，只是入口从消息换成按钮。
+        if (data?.action?.value?.action === builder_1.ABORT_SESSION_ACTION) {
+            const chatId = data?.open_chat_id ?? data?.context?.open_chat_id;
+            const threadId = data?.open_thread_id ?? data?.context?.open_thread_id;
+            if (chatId) {
+                const queueKey = (0, chat_queue_1.buildQueueKey)(ctx.accountId, chatId, threadId);
+                const active = (0, chat_queue_1.getActiveDispatcher)(queueKey);
+                if (active) {
+                    elog.info(`abort button: stop requested for chat ${chatId}`);
+                    try {
+                        active.abortController?.abort();
+                    }
+                    catch (err) {
+                        elog.warn(`abort button: abort failed ${String(err)}`);
+                    }
+                    active.abortCard().catch((err) => {
+                        elog.warn(`abort button: abortCard failed ${String(err)}`);
+                    });
+                    return { toast: { type: 'info', content: '已停止生成' } };
+                }
+            }
+            return { toast: { type: 'info', content: '任务已结束或已停止' } };
+        }
         // inject_prompt：通用「按钮点击 = 注入一条用户消息」机制（渠道内建，优先拦截）。
         const injectResult = handleInjectPromptAction(ctx, data);
         if (injectResult !== undefined)

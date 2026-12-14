@@ -15,6 +15,8 @@ import { type ToolUseDisplayStep } from './tool-use-display';
  * streaming updates.
  */
 export declare const STREAMING_ELEMENT_ID = "streaming_content";
+/** Callback action carried by the streaming card's stop button. */
+export declare const ABORT_SESSION_ACTION = "abort_session";
 export declare const TOOL_USE_PANEL_ELEMENT_ID = "tool_use_panel";
 /**
  * Feishu card JSON 2.0 hard limit: a card may contain at most 200

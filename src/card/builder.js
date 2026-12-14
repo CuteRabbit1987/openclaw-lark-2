@@ -10,6 +10,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TOOL_USE_PANEL_ELEMENT_ID = exports.STREAMING_ELEMENT_ID = void 0;
+exports.ABORT_SESSION_ACTION = void 0;
 exports.CARD_SIZE_LIMIT_BYTES = exports.CARD_ELEMENT_LIMIT = void 0;
 exports.splitReasoningText = splitReasoningText;
 exports.stripReasoningTags = stripReasoningTags;
@@ -38,6 +39,11 @@ const tool_use_display_1 = require("./tool-use-display.js");
  * streaming updates.
  */
 exports.STREAMING_ELEMENT_ID = 'streaming_content';
+/**
+ * Callback action carried by the streaming card's stop button. The card action
+ * handler looks for it and aborts the reply that is producing the card.
+ */
+exports.ABORT_SESSION_ACTION = 'abort_session';
 /**
  * Element ID of the tool-use panel in streaming cards. The controller
  * updates this element alone (CardKit `cardElement.update`) so the panel
@@ -445,6 +451,20 @@ function buildStreamingCard(partialText, params = {}) {
             content: (0, markdown_style_1.optimizeMarkdownStyle)(partialText),
         });
     }
+    // Legacy 1.x card: the same stop control, using the 1.x `value` field, which
+    // is what this schema delivers.
+    elements.push({
+        tag: 'action',
+        actions: [
+            {
+                tag: 'button',
+                text: { tag: 'plain_text', content: '⏹️ 停止生成' },
+                type: 'danger',
+                size: 'small',
+                value: { action: exports.ABORT_SESSION_ACTION },
+            },
+        ],
+    });
     return {
         config: { wide_screen_mode: true, update_multi: true, locales: ['zh_cn', 'en_us'] },
         elements,
@@ -660,6 +680,7 @@ function buildStreamingPreAnswerCard(params) {
         },
         element_id: 'loading_icon',
     });
+    elements.push(buildAbortButtonElement());
     return {
         schema: '2.0',
         config: {
@@ -671,6 +692,43 @@ function buildStreamingPreAnswerCard(params) {
             },
         },
         body: { elements },
+    };
+}
+/**
+ * The stop button shown while a reply is still being produced.
+ *
+ * Card 2.0 delivers a click through `behaviors`, not the 1.x `value` field, and
+ * buttons render only inside a `column_set` column here — the same shape the
+ * presentation cards use. One auto-width column keeps the button left-aligned
+ * under the text instead of stretching across the card.
+ */
+function buildAbortButtonElement() {
+    return {
+        tag: 'column_set',
+        flex_mode: 'none',
+        horizontal_spacing: 'default',
+        columns: [
+            {
+                tag: 'column',
+                width: 'auto',
+                vertical_align: 'center',
+                elements: [
+                    {
+                        tag: 'button',
+                        text: {
+                            tag: 'plain_text',
+                            content: '⏹️ 停止生成',
+                            i18n_content: { zh_cn: '⏹️ 停止生成', en_us: '⏹️ Stop' },
+                        },
+                        type: 'danger',
+                        size: 'small',
+                        behaviors: [
+                            { type: 'callback', value: { action: exports.ABORT_SESSION_ACTION } },
+                        ],
+                    },
+                ],
+            },
+        ],
     };
 }
 /**
