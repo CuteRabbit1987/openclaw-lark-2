@@ -350,25 +350,17 @@ class StreamingCardController {
         const latencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : undefined;
         const usage = Array.isArray(callUsage) ? callUsage : [];
         // Every token the call emitted, thinking included: it is generation work.
+        // Tokens follow the same time pairing. There is no fallback to sharing the
+        // turn's output by characters: that poured a whole turn's tokens into one
+        // short window and reported several hundred tokens per second for a model
+        // that streams around a hundred.
         let callTokens;
         if (anchored && anchored.length === segments.length) {
-            // Same pairing as the timings, so a segment is not charged another
-            // call's tokens.
             callTokens = anchored.map((call) => Math.max(0, usage[call.index]?.output ?? 0));
         }
         else if (usage.length === segments.length) {
+            // Equal counts mean one call per segment even without stamps.
             callTokens = usage.map((u) => Math.max(0, u?.output ?? 0));
-        }
-        else if (usage.length > 0 && segments.length > 0) {
-            // The call/segment counts disagree (a call that only emitted tool
-            // arguments produces no text), so share the turn's output by the
-            // characters each segment actually streamed.
-            const totalAnswer = usage.reduce((sum, u) => sum + Math.max(0, u?.output ?? 0), 0);
-            const chars = segments.map((s) => (typeof s.chars === 'number' ? s.chars : 0));
-            const totalChars = chars.reduce((a, b) => a + b, 0);
-            callTokens = totalChars > 0
-                ? chars.map((c) => (totalAnswer * c) / totalChars)
-                : undefined;
         }
         let tokensPerSec;
         if (callTokens) {
