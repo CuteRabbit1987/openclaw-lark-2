@@ -339,12 +339,14 @@ class StreamingCardController {
                 const modelCfg = this.resolveModelConfig(msg.provider, msg.model);
                 metrics.thinkingSupported = modelCfg ? modelCfg.reasoning === true : undefined;
                 metrics.thinkingLevel = this.readThinkingLevel(db, sessionKey);
-                if (this.deps.resolvedFooter?.quota && (0, quota_1.isMinimaxProvider)(msg.provider)) {
-                    metrics.quota = await (0, quota_1.fetchMinimaxQuota)({
-                        provider: msg.provider,
-                        cfg: this.deps.cfg,
-                        ttlMs: this.deps.resolvedFooter.quotaTtlMs,
-                    });
+                const quotaProvider = msg.provider;
+                const quotaLookup = (0, quota_1.isMinimaxProvider)(quotaProvider)
+                    ? () => (0, quota_1.fetchMinimaxQuota)({ provider: quotaProvider, cfg: this.deps.cfg, ttlMs: this.deps.resolvedFooter.quotaTtlMs })
+                    : (0, quota_1.isOpenDesignProvider)(quotaProvider)
+                        ? () => (0, quota_1.fetchOpenDesignQuota)({ ttlMs: this.deps.resolvedFooter.quotaTtlMs })
+                        : undefined;
+                if (this.deps.resolvedFooter?.quota && quotaLookup) {
+                    metrics.quota = await quotaLookup();
                 }
                 log.debug('footer metrics lookup: aggregated run usage from transcript sqlite', {
                     sessionKey: this.deps.sessionKey,

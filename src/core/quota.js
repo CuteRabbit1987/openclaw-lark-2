@@ -10,14 +10,97 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isMinimaxProvider = isMinimaxProvider;
 exports.fetchMinimaxQuota = fetchMinimaxQuota;
+exports.isOpenDesignProvider = isOpenDesignProvider;
+exports.fetchOpenDesignQuota = fetchOpenDesignQuota;
 const node_os_1 = require("node:os");
 const node_path_1 = require("node:path");
 /** Provider ids that share the same MiniMax quota surface. */
 const MINIMAX_PROVIDER_IDS = ['minimax', 'minimax-cn', 'minimax-portal', 'minimax-portal-cn'];
+/** OpenDesign exposes plan windows through its console API, not the model API. */
+const OPEN_DESIGN_PROVIDER_IDS = ['open-design'];
+/**
+ * Where the console session lives. The billing endpoint authenticates with the
+ * browser session cookie, so it is captured once from a signed-in browser and
+ * kept in a 0600 file the gateway user can read.
+ */
+const OPEN_DESIGN_QUOTA_FILE = process.env.OPEN_DESIGN_QUOTA_FILE || '/etc/open-design/quota.json';
 const REQUEST_TIMEOUT_MS = 3000;
 const cache = new Map();
 function isMinimaxProvider(provider) {
     return typeof provider === 'string' && MINIMAX_PROVIDER_IDS.includes(provider.trim().toLowerCase());
+}
+function isOpenDesignProvider(provider) {
+    return typeof provider === 'string' && OPEN_DESIGN_PROVIDER_IDS.includes(provider.trim().toLowerCase());
+}
+/**
+ * Fetch OpenDesign's plan quota, cached for `ttlMs`.
+ *
+ * The console reports rolling 5-hour and 7-day credit windows; both are turned
+ * into a remaining percentage so the footer reads the same for every provider.
+ * Anything unexpected returns `undefined` and the segment is simply omitted.
+ */
+async function fetchOpenDesignQuota(params) {
+    const ttlMs = typeof params?.ttlMs === 'number' && params.ttlMs > 0 ? params.ttlMs : 60000;
+    const cacheKey = 'open-design:plan';
+    const hit = cache.get(cacheKey);
+    if (hit && Date.now() - hit.at < ttlMs)
+        return hit.value;
+    let session;
+    try {
+        session = JSON.parse(require('node:fs').readFileSync(OPEN_DESIGN_QUOTA_FILE, 'utf8'));
+    }
+    catch {
+        return undefined;
+    }
+    const workspaceId = typeof session?.workspaceId === 'string' ? session.workspaceId.trim() : '';
+    const cookie = typeof session?.cookie === 'string' ? session.cookie.trim() : '';
+    if (!workspaceId || !cookie)
+        return undefined;
+    const url = `https://amr-api.open-design.ai/api/v1/workspaces/${encodeURIComponent(workspaceId)}/billing/snapshot`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: {
+                accept: 'application/json',
+                cookie,
+                'x-vela-workspace-id': workspaceId,
+            },
+            signal: controller.signal,
+        });
+        if (!res.ok) {
+            // A 401 means the stored session expired: keep it, but do not hammer.
+            cache.set(cacheKey, { at: Date.now(), value: undefined });
+            return undefined;
+        }
+        const payload = await res.json();
+        const windows = Array.isArray(payload?.designPlanWindows) ? payload.designPlanWindows : [];
+        let fiveHour;
+        let weekly;
+        for (const win of windows) {
+            const remaining = Number(win?.remainingCredits);
+            const limit = Number(win?.limitCredits);
+            if (!Number.isFinite(remaining) || !Number.isFinite(limit) || limit <= 0)
+                continue;
+            const percent = Math.max(0, Math.min(100, (remaining / limit) * 100));
+            if (win.kind === '5h')
+                fiveHour = percent;
+            else if (win.kind === '7d')
+                weekly = percent;
+        }
+        const value = fiveHour === undefined && weekly === undefined
+            ? undefined
+            : { fiveHour, weekly };
+        cache.set(cacheKey, { at: Date.now(), value });
+        return value;
+    }
+    catch {
+        return undefined;
+    }
+    finally {
+        clearTimeout(timer);
+    }
 }
 /** Read a managed secret straight from the state store as a last resort. */
 function readSecretStore(name) {
