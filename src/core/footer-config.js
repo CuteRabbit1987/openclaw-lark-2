@@ -21,6 +21,7 @@ exports.resolveFooterConfig = resolveFooterConfig;
  * cache, context, model, provider, cost). Set an item to `false` to hide it.
  */
 exports.DEFAULT_FOOTER_CONFIG = {
+    style: 'pills',
     status: true,
     elapsed: true,
     tokens: true,
@@ -49,6 +50,7 @@ function resolveFooterConfig(cfg) {
     if (!cfg)
         return { ...exports.DEFAULT_FOOTER_CONFIG };
     return {
+        style: cfg.style ?? exports.DEFAULT_FOOTER_CONFIG.style,
         status: cfg.status ?? exports.DEFAULT_FOOTER_CONFIG.status,
         elapsed: cfg.elapsed ?? exports.DEFAULT_FOOTER_CONFIG.elapsed,
         tokens: cfg.tokens ?? exports.DEFAULT_FOOTER_CONFIG.tokens,

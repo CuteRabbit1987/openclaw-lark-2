@@ -221,6 +221,157 @@ function buildFooter(zhText, enText, isError) {
         },
     ];
 }
+/**
+ * One grey pill of the pill-style footer: 12px notation text on a grey
+ * background, sized to its content so a row of pills stays left-aligned.
+ */
+function footerPill(zh, en) {
+    return {
+        tag: 'column',
+        width: 'auto',
+        background_style: 'grey',
+        padding: '2px 8px',
+        vertical_align: 'center',
+        elements: [
+            {
+                tag: 'markdown',
+                content: en,
+                i18n_content: { zh_cn: zh, en_us: en },
+                text_size: 'cus-footer',
+            },
+        ],
+    };
+}
+/**
+ * One left-aligned row of footer pills. `flow` wraps extra pills onto the next
+ * line on narrow screens instead of squeezing them.
+ */
+function footerPillRow(pills) {
+    return {
+        tag: 'column_set',
+        flex_mode: 'flow',
+        horizontal_spacing: '8px',
+        horizontal_align: 'left',
+        columns: pills,
+    };
+}
+/**
+ * Pill-style footer: a divider, then up to three rows of icon pills that keep
+ * the classic footer's order and wording (calls, elapsed, cost, peak windows,
+ * input/output, cache, context, model, thinking, plan quota).
+ *
+ * Icons: 🔁 calls · ⏱ elapsed · 💴 cost · 🏃/💤 peak windows (both sellers in
+ * one pill) · ⬇️/⬆️ input/output · 💾 cache · 📚 context · 🤖 model · 💭
+ * thinking · 🔋/🪫 plan quota. The quota battery turns red when either window
+ * has less than 10% left.
+ */
+function buildFooterBar(params) {
+    const { fp, footer, metrics, elapsedMs, isError, isAborted } = params;
+    const rows = [[], [], []];
+    let i = 0;
+    // --- Row 1: status, calls, elapsed, cost, peak windows ---
+    if ((isError || isAborted) && footer?.status) {
+        rows[0].push(footerPill(`<font color='red'>${fp.primaryZh[i]}</font>`, `<font color='red'>${fp.primaryEn[i]}</font>`));
+        i += 1;
+    }
+    if (footer?.tokens && metrics && typeof metrics.calls === 'number' && metrics.calls > 0) {
+        rows[0].push(footerPill(`🔁 ${fp.primaryZh[i].replace(/调用$/, '')}`, `🔁 ${fp.primaryEn[i].replace(/ calls?$/, '')}`));
+        i += 1;
+    }
+    if (footer?.elapsed && elapsedMs != null) {
+        rows[0].push(footerPill(`⏱ ${fp.primaryZh[i].replace(/^耗时 /, '')}`, `⏱ ${fp.primaryEn[i].replace(/^Elapsed /, '')}`));
+        i += 1;
+    }
+    if (footer?.cost && typeof metrics?.costTotal === 'number') {
+        rows[0].push(footerPill(`💴 ${fp.primaryZh[i]}`, `💴 ${fp.primaryEn[i]}`));
+        i += 1;
+    }
+    if (i < fp.primaryZh.length) {
+        // The classic footer joins both sellers as "DeepSeek 峰 / Ollama 谷";
+        // the pill keeps the same order and wording, with one icon per state.
+        const marks = (0, peak_pricing_1.describePeakState)();
+        if (marks.length > 0) {
+            const zh = marks.map((m) => `${m.peak ? '🏃' : '💤'} ${m.label}`).join(' ');
+            const en = zh;
+            rows[0].push(footerPill(zh, en));
+        }
+        i += 1;
+    }
+    // --- Row 2: tokens, cache, context ---
+    for (let d = 0; d < fp.detailZh.length; d += 1) {
+        const zh = fp.detailZh[d];
+        const en = fp.detailEn[d];
+        const zhSplit = /^入 (.+) 出 (.+)$/.exec(zh);
+        const enSplit = /^in (.+) out (.+)$/.exec(en);
+        if (zhSplit || enSplit) {
+            const inZh = zhSplit ? zhSplit[1] : (enSplit ? enSplit[1] : '');
+            const outZh = zhSplit ? zhSplit[2] : (enSplit ? enSplit[2] : '');
+            const inEn = enSplit ? enSplit[1] : inZh;
+            const outEn = enSplit ? enSplit[2] : outZh;
+            // Input is uploaded to the model, output is downloaded to the user.
+            rows[1].push(footerPill(`⬆️ ${inZh}`, `⬆️ ${inEn}`));
+            rows[1].push(footerPill(`⬇️ ${outZh}`, `⬇️ ${outEn}`));
+            continue;
+        }
+        if (/^(缓存|Cache)/.test(zh) || /^(cache)/i.test(en)) {
+            rows[1].push(footerPill(`💾 ${zh.replace(/^缓存 /, '')}`, `💾 ${en.replace(/^Cache /, '')}`));
+            continue;
+        }
+        if (/^(上下文|Context)/.test(zh) || /^(context)/i.test(en)) {
+            rows[1].push(footerPill(`📚 ${zh.replace(/^上下文 /, '')}`, `📚 ${en.replace(/^Context /, '')}`));
+            continue;
+        }
+        rows[1].push(footerPill(zh, en));
+    }
+    // --- Row 3: model, thinking, plan quota ---
+    for (let m = 0; m < fp.modelZh.length; m += 1) {
+        let zh = fp.modelZh[m];
+        let en = fp.modelEn[m];
+        if (/^(套餐剩余|Quota left)/.test(zh)) {
+            zh = zh.replace(/^套餐/, '');
+            en = en.replace(/^Quota /, '');
+            const five = typeof metrics?.quota?.fiveHour === 'number' ? Math.round(metrics.quota.fiveHour) : undefined;
+            const week = typeof metrics?.quota?.weekly === 'number' ? Math.round(metrics.quota.weekly) : undefined;
+            const fiveLow = five !== undefined && five < 10;
+            const weekLow = week !== undefined && week < 10;
+            if (fiveLow) {
+                zh = zh.replace(`5h ${five}%`, `5h <font color='red'>${five}%</font>`);
+                en = en.replace(`5h ${five}%`, `5h <font color='red'>${five}%</font>`);
+            }
+            if (weekLow) {
+                zh = zh.replace(`周 ${week}%`, `周 <font color='red'>${week}%</font>`);
+                en = en.replace(`周 ${week}%`, `周 <font color='red'>${week}%</font>`);
+            }
+            rows[2].push(footerPill(`${fiveLow || weekLow ? '🪫' : '🔋'} ${zh}`, `${fiveLow || weekLow ? '🪫' : '🔋'} ${en}`));
+            continue;
+        }
+        if (/^(思考|Thinking)/.test(zh)) {
+            rows[2].push(footerPill(`💭 ${zh.replace(/^思考 /, '')}`, `💭 ${en.replace(/^Thinking /, '')}`));
+            continue;
+        }
+        rows[2].push(footerPill(`🤖 ${zh}`, `🤖 ${en}`));
+    }
+    const rowEls = rows.filter((pills) => pills.length > 0).map(footerPillRow);
+    if (rowEls.length === 0)
+        return [];
+    // Wrap the rows in a single column so `vertical_spacing` can shrink the
+    // gap between rows (card-level element spacing is fixed at 8px).
+    return [
+        { tag: 'hr', margin: '0px 0px -4px 0px' },
+        {
+            tag: 'column_set',
+            columns: [
+                {
+                    tag: 'column',
+                    width: 'weighted',
+                    weight: 1,
+                    vertical_spacing: '8px',
+                    elements: rowEls,
+                },
+            ],
+        },
+    ];
+}
 function compactNumber(value) {
     const abs = Math.abs(value);
     if (abs >= 1_000_000) {
@@ -425,7 +576,7 @@ function buildCardContent(state, data = {}) {
 // ---------------------------------------------------------------------------
 function buildThinkingCard() {
     return {
-        config: { wide_screen_mode: true, update_multi: true, locales: ['zh_cn', 'en_us'] },
+        config: { wide_screen_mode: true, width_mode: 'fill', update_multi: true, locales: ['zh_cn', 'en_us'] },
         elements: [
             {
                 tag: 'markdown',
@@ -480,7 +631,7 @@ function buildStreamingCard(partialText, params = {}) {
         ],
     });
     return {
-        config: { wide_screen_mode: true, update_multi: true, locales: ['zh_cn', 'en_us'] },
+        config: { wide_screen_mode: true, width_mode: 'fill', update_multi: true, locales: ['zh_cn', 'en_us'] },
         elements,
     };
 }
@@ -565,7 +716,19 @@ function buildCompleteCard(params) {
         footerEnLines.push(fp.modelEn.join(' · '));
     }
     if (footerZhLines.length > 0) {
-        elements.push(...buildFooter(footerZhLines.join('\n'), footerEnLines.join('\n'), isError));
+        if (footer?.style === 'classic') {
+            elements.push(...buildFooter(footerZhLines.join('\n'), footerEnLines.join('\n'), isError));
+        }
+        else {
+            elements.push(...buildFooterBar({
+                fp,
+                footer,
+                metrics: footerMetrics,
+                elapsedMs,
+                isError,
+                isAborted,
+            }));
+        }
     }
     // Follow-up controls: a failed turn can be retried, an interrupted one can
     // be resumed or dropped. Both replace nothing — the new attempt arrives as a
@@ -586,7 +749,20 @@ function buildCompleteCard(params) {
     const summaryText = text.replace(/[*_`#>[\]()~]/g, '').trim();
     const summary = summaryText ? { content: summaryText.slice(0, 120) } : undefined;
     return {
-        config: { wide_screen_mode: true, update_multi: true, locales: ['zh_cn', 'en_us'], summary },
+        config: {
+            wide_screen_mode: true,
+            width_mode: 'fill',
+            update_multi: true,
+            locales: ['zh_cn', 'en_us'],
+            summary,
+            // Footer pills: same 12px on desktop, one step smaller on mobile
+            // so narrow screens fit more pills per line.
+            style: {
+                text_size: {
+                    'cus-footer': { default: 'notation', pc: 'notation', mobile: 'x-small' },
+                },
+            },
+        },
         elements,
     };
 }
@@ -653,7 +829,7 @@ function buildConfirmCard(confirmData) {
         ],
     });
     return {
-        config: { wide_screen_mode: true, update_multi: true },
+        config: { wide_screen_mode: true, width_mode: 'fill', update_multi: true },
         header: {
             title: {
                 tag: 'plain_text',
