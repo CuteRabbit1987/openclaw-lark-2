@@ -136,6 +136,19 @@ journalctl --user -u openclaw-gateway --since "5 min ago" | grep plugin-reload
 
 群聊和话题要单独验一次，会话键格式与私聊不同。
 
+## 6.1 OpenDesign 套餐剩余的 Cookie
+
+页脚「套餐剩余」对 `open-design` 走控制台接口，需要浏览器登录态：
+
+```
+/etc/open-design/quota.json   (0600, ubuntu)
+{"workspaceId":"...","cookie":"__Secure-better-auth.session_token=...","savedAt":"..."}
+```
+
+导出方式：在已登录的 OpenDesign 浏览器里用 CDP 执行一次 `Network.getAllCookies`，取 `amr-api.open-design.ai` 域的 Cookie，与 workspaceId 一起写入该文件。
+
+失效表现：页脚不再显示这一项，其它字段正常。处理：浏览器重新登录，再导出一次。文件缺失或接口 401 时插件静默跳过，不影响回复。
+
 ## 7. 排错
 
 | 现象 | 原因与处理 |

@@ -38,7 +38,8 @@
 ### 卡片
 
 - **插件主动发送的文本默认用 Markdown 卡片**（`channels.feishu.messageFormat`，可选 `card` / `post`）。
-- **页脚默认显示完整信息**：状态、耗时、模型、token、缓存、上下文占用。
+- **页脚默认显示完整信息**：状态、调用次数、耗时、费用、峰谷时段；token、缓存、上下文；模型、思考档位、套餐剩余。
+- **失败卡可重试，中断卡可继续或丢弃**：按钮新开一张卡，原卡保留。
 - **工具面板默认折叠**，流式过程中也可手动展开。
 - **发过消息的回合，答案自动移到卡片末尾**，避免卡片插在分片中间。
 
@@ -110,7 +111,7 @@ openclaw plugins reload openclaw-lark-2 --accept-capabilities --wait
 | `messageFormat` | `card` | 主动发送文本的格式，`card` 或 `post` |
 | `streaming.mode` | — | 流式模式 |
 | `replyMode` | — | 私聊/群聊用流式还是静态回复 |
-| `footer` | 全开 | 页脚各字段开关 |
+| `footer` | 全开 | 页脚各字段开关；`costCurrency`（CNY/USD）、`costRate`（汇率）、`quotaTtlMs`（额度缓存）、`peak`（峰谷） |
 | `toolUseDisplay.showFullPaths` | `false` | 详情里显示完整路径还是仅文件名 |
 | `execTitlePrompt` | `true` | 工具步骤标题规则注入与拦截 |
 | `hideBackgroundToolNotices` | `true` | 隐藏后台回合的纯文本工具提示 |
