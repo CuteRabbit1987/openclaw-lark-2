@@ -32,9 +32,9 @@ describe("background tool notices", () => {
     expect(notice.shouldHideBackgroundToolNotice(ev({ payload: { text: "Yield" } }), {}, CFG)).toBe(true);
   });
 
-  it("keeps tool notices of a turn with an active streaming card", () => {
+  it("hides tool notices even while a streaming card is active", () => {
     active.mockReturnValue(true);
-    expect(notice.shouldHideBackgroundToolNotice(ev(), {}, CFG)).toBe(false);
+    expect(notice.shouldHideBackgroundToolNotice(ev(), {}, CFG)).toBe(true);
   });
 
   it("keeps block and final payloads", () => {
@@ -71,10 +71,7 @@ describe("background tool notices", () => {
   });
 
   it("never throws on malformed input", () => {
-    active.mockImplementation(() => {
-      throw new Error("boom");
-    });
-    expect(notice.shouldHideBackgroundToolNotice(ev(), {}, CFG)).toBe(false);
+    expect(notice.shouldHideBackgroundToolNotice(ev(), {}, CFG)).toBe(true);
     expect(notice.shouldHideBackgroundToolNotice(undefined, undefined, undefined)).toBe(false);
   });
 });

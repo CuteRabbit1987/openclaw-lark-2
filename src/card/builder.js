@@ -384,6 +384,46 @@ function compactNumber(value) {
     }
     return `${Math.round(value)}`;
 }
+/**
+ * Pick the reset time to show when a quota window is nearly used up.
+ * 5h low → that window's reset; weekly low → the weekly reset; both low →
+ * whichever resets first. Returns ms since epoch, or undefined.
+ */
+function pickQuotaResetAt(quota) {
+    const now = Date.now();
+    const five = typeof quota?.fiveHour === 'number' ? quota.fiveHour : undefined;
+    const week = typeof quota?.weekly === 'number' ? quota.weekly : undefined;
+    const fiveAt = typeof quota?.fiveHourResetsAt === 'number' && quota.fiveHourResetsAt > now ? quota.fiveHourResetsAt : undefined;
+    const weekAt = typeof quota?.weeklyResetsAt === 'number' && quota.weeklyResetsAt > now ? quota.weeklyResetsAt : undefined;
+    const fiveLow = five !== undefined && five < 10;
+    const weekLow = week !== undefined && week < 10;
+    if (!fiveLow && !weekLow)
+        return undefined;
+    // Weekly quota still has something left → the 5h window will come back
+    // first. Only when the weekly quota is under 1% is the weekly reset the
+    // meaningful one.
+    if (week !== undefined && week < 1)
+        return weekAt ?? fiveAt;
+    return fiveAt ?? weekAt;
+}
+/** Compact "1d2h33m" / "2h5m" / "33m" for a future reset time. */
+function formatQuotaResetDelay(resetAt) {
+    const ms = resetAt - Date.now();
+    if (!(ms > 0))
+        return undefined;
+    const totalMinutes = Math.floor(ms / 60_000);
+    const days = Math.floor(totalMinutes / 1440);
+    const hours = Math.floor((totalMinutes % 1440) / 60);
+    const minutes = totalMinutes % 60;
+    let out = '';
+    if (days > 0)
+        out += `${days}d`;
+    if (hours > 0)
+        out += `${hours}h`;
+    if (minutes > 0 || out === '')
+        out += `${minutes}m`;
+    return out;
+}
 function formatFooterRuntimeSegments(params) {
     const { footer, metrics, elapsedMs, isError, isAborted } = params;
     const primaryZh = [];
@@ -474,7 +514,8 @@ function formatFooterRuntimeSegments(params) {
             modelEn.push('Thinking false');
         }
     }
-    // Plan quota: percentages still available in each window.
+    // Plan quota: percentages still available in each window. When a window
+    // is nearly used up, show when it resets so the number is actionable.
     if (footer?.quota && metrics?.quota) {
         const five = typeof metrics.quota.fiveHour === 'number' ? Math.round(metrics.quota.fiveHour) : undefined;
         const week = typeof metrics.quota.weekly === 'number' ? Math.round(metrics.quota.weekly) : undefined;
@@ -484,8 +525,11 @@ function formatFooterRuntimeSegments(params) {
         if (week !== undefined)
             parts.push(`周 ${week}%`);
         if (parts.length > 0) {
-            modelZh.push(`套餐剩余 ${parts.join(' / ')}`);
-            modelEn.push(`Quota left ${parts.join(' / ')}`);
+            const resetAt = pickQuotaResetAt(metrics.quota);
+            const resetDelay = resetAt !== undefined ? formatQuotaResetDelay(resetAt) : undefined;
+            const quotaText = resetDelay ? `${parts.join(' / ')} ⏳ ${resetDelay}后` : parts.join(' / ');
+            modelZh.push(`套餐剩余 ${quotaText}`);
+            modelEn.push(`Quota left ${quotaText}`);
         }
     }
     // --- Detail line: tokens, cache, context ---
@@ -888,6 +932,7 @@ function buildStreamingPreAnswerCard(params) {
     return {
         schema: '2.0',
         config: {
+            width_mode: 'fill',
             streaming_mode: true,
             locales: ['zh_cn', 'en_us'],
             summary: {

@@ -338,7 +338,7 @@ function buildMarkdownCard(text) {
     return {
         schema: '2.0',
         config: {
-            wide_screen_mode: true,
+            width_mode: 'fill',
         },
         body: {
             elements: [
@@ -373,7 +373,7 @@ function buildI18nMarkdownCard(i18nTexts) {
     return {
         schema: '2.0',
         config: {
-            wide_screen_mode: true,
+            width_mode: 'fill',
         },
         body: {
             elements: [

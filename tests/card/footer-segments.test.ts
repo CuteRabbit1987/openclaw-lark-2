@@ -101,6 +101,36 @@ describe("footer runtime segments", () => {
     expect(weeklyOnly.modelZh[2]).toBe("套餐剩余 周 90%");
   });
 
+  it("adds a reset delay only when a quota window is under 10%", () => {
+    const now = Date.now();
+    const lowFive = render({
+      ...TURN_METRICS,
+      quota: { fiveHour: 5, weekly: 50, fiveHourResetsAt: now + 3_600_000, weeklyResetsAt: now + 86_400_000 },
+    });
+    expect(lowFive.modelZh[2]).toContain("5h 5% / 周 50%");
+    expect(lowFive.modelZh[2]).toMatch(/⏳ \d+h?m?后$/);
+
+    const weeklyOnly = render({
+      ...TURN_METRICS,
+      quota: { fiveHour: 80, weekly: 4, fiveHourResetsAt: now + 3_600_000, weeklyResetsAt: now + 86_400_000 },
+    });
+    expect(weeklyOnly.modelZh[2]).toContain("周 4%");
+    expect(weeklyOnly.modelZh[2]).toContain("⏳");
+
+    const weeklyExhausted = render({
+      ...TURN_METRICS,
+      quota: { fiveHour: 80, weekly: 0.4, fiveHourResetsAt: now + 3_600_000, weeklyResetsAt: now + 4 * 86_400_000 },
+    });
+    expect(weeklyExhausted.modelZh[2]).toContain("周 0%");
+    expect(weeklyExhausted.modelZh[2]).toContain("⏳ 3d");
+
+    const healthy = render({
+      ...TURN_METRICS,
+      quota: { fiveHour: 80, weekly: 90, fiveHourResetsAt: now + 3_600_000, weeklyResetsAt: now + 86_400_000 },
+    });
+    expect(healthy.modelZh[2]).toBe("套餐剩余 5h 80% / 周 90%");
+  });
+
   it("mentions cache writes only when the turn wrote cache", () => {
     const { detailZh } = render({ ...TURN_METRICS, cacheWrite: 3200 });
     expect(detailZh.some((part: string) => part.includes("缓存 134k/138k (96.9%)"))).toBe(true);

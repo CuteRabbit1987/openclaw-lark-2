@@ -885,7 +885,11 @@ class StreamingCardController {
         // at all. An error dated inside this turn is the reliable signal; a reply
         // with no text at all is the fallback when nothing was recorded.
         const modelError = await this.getLastModelError({ minTimestamp: this.dispatchStartTime });
-        const emptyReply = !isNoReplyLeak && !this.text.completedText.trim() && !this.text.accumulatedText.trim();
+        // A turn that already used tools or sent into this chat via the message
+        // tool is not an empty reply: the visible answer may arrive in a
+        // continuation run (or was already delivered by the message tool).
+        const hadToolActivity = Boolean(this.toolUse.startedAt) || this.messageToolSentInChat;
+        const emptyReply = !isNoReplyLeak && !hadToolActivity && !this.text.completedText.trim() && !this.text.accumulatedText.trim();
         const failedTurn = Boolean(modelError) || emptyReply;
         if (failedTurn) {
             log.warn('reply ended in failure, rendering an error card with retry', {

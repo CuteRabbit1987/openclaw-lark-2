@@ -1,6 +1,6 @@
 # 项目文档索引
 
-`openclaw-lark-2` 是飞书/Lark 通道插件，基于 `@larksuite/openclaw-lark` 2026.7.16 并适配 OpenClaw 2.0 SDK。
+`openclaw-lark-2` 是飞书/Lark 通道插件，基于 `Mirr0ch1/openclaw-lark-2`（上游基线 `d9bab4a`，包版本 2026.11.1）并适配 OpenClaw 2.0 SDK。
 
 | 文档 | 内容 |
 |---|---|
@@ -25,7 +25,7 @@ npx vitest run tests/messaging --maxWorkers=1
 |---|---|
 | 开发仓库 | `~/.openclaw/workspace/repos/openclaw-lark-2` |
 | 运行安装目录 | `~/.openclaw/extensions/openclaw-lark-2` |
-| 本地补丁 | `~/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch` |
+| 同步脚本 | `~/.openclaw/workspace/scripts/lark2-switch/sync-from-repo.sh` |
 | 备份 | `~/.openclaw/workspace/scripts/lark2-switch/backup/` |
 
 仓库与安装目录之间是**逐文件同步**，不是软链。改动仓库代码不会影响正在运行的插件。

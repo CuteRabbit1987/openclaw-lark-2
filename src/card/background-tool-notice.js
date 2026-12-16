@@ -17,7 +17,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.shouldHideBackgroundToolNotice = shouldHideBackgroundToolNotice;
 exports.isHideBackgroundToolNoticesEnabled = isHideBackgroundToolNoticesEnabled;
 exports.isPlainTextPayload = isPlainTextPayload;
-const streaming_card_controller_1 = require("./streaming-card-controller.js");
 /** Default on; only an explicit `false` keeps the notices. */
 function isHideBackgroundToolNoticesEnabled(cfg) {
     return cfg?.channels?.feishu?.hideBackgroundToolNotices !== false;
@@ -112,9 +111,9 @@ function shouldHideBackgroundToolNotice(event, ctx, cfg) {
         const sessionKey = event?.sessionKey ?? ctx?.sessionKey;
         if (!sessionKey)
             return false;
-        // An active streaming card absorbs tool progress itself (panel).
-        if ((0, streaming_card_controller_1.hasActiveStreamingCard)(sessionKey))
-            return false;
+        // Hide even while a streaming card is active: those notices travel
+        // through routeReply and never reach the card's tool panel, so they
+        // would otherwise land as separate messages during long turns.
         return true;
     }
     catch {

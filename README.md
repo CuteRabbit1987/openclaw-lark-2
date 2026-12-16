@@ -30,7 +30,9 @@
 | 回答开始流式输出后工具面板冻结 | 工具还在跑，面板停在旧状态 | 面板独立刷新，与正文流转发解耦 |
 | 工具调用重复渲染 | 卡片报 `300301`（元素 ID 重复） | 同一个工具面板只创建一次，元素 ID 稳定 |
 | 长任务卡片超出元素上限 | 卡片报 `300305`，之后无法再更新 | 工具步骤元素预算，超出折叠为「还有 N 步未显示」 |
-| 后台回合冒出零散工具提示 | exec 完成唤醒等场景，会单独发一条「Exec」纯文本消息 | 没有流式卡片的回合，取消这类提示 |
+| 后台回合冒出零散工具提示 | exec 完成唤醒等场景，会单独发一条「Exec」纯文本消息；长任务卡片还在跑时同样会漏出 | 取消后台回合的纯文本/非交互卡片工具提示，不再以「是否有活动卡片」放行 |
+| 长回合被误判成空回复 | 已用 `message` 工具发过内容、或跑过工具、随后还有续跑的回合，仍弹「请求未完成」错误卡 | 空回复判定排除工具活动和 `message` 工具发送；只有真正没有产出才报错 |
+| 思考阶段卡片不铺满 | 预回答/流式卡片只有默认宽度，回复结束后才变宽 | 卡片 2.0 `config.width_mode: 'fill'`，所有单卡统一铺满 |
 | 工具面板里只有英文通用名 | 每步只显示 `Run command`、`Read` | 见下节「工具步骤标题」 |
 
 ## 本分支新增的能力
@@ -39,6 +41,7 @@
 
 - **插件主动发送的文本默认用 Markdown 卡片**（`channels.feishu.messageFormat`，可选 `card` / `post`）。
 - **页脚默认显示完整信息**：状态、调用次数、耗时、费用、峰谷时段；token、缓存、上下文；模型、思考档位、套餐剩余。
+- **套餐剩余低于 10% 时显示重置倒计时**：周剩余 ≥1% 显示 5h 重置，<1% 显示周重置，格式如 `🔋 剩余 5h 5% / 周 50% ⏳ 2h40m后`。
 - **失败卡可重试，中断卡可继续或丢弃**：按钮新开一张卡，原卡保留。
 - **工具面板默认折叠**，流式过程中也可手动展开。
 - **发过消息的回合，答案自动移到卡片末尾**，避免卡片插在分片中间。
@@ -111,10 +114,10 @@ openclaw plugins reload openclaw-lark-2 --accept-capabilities --wait
 | `messageFormat` | `card` | 主动发送文本的格式，`card` 或 `post` |
 | `streaming.mode` | — | 流式模式 |
 | `replyMode` | — | 私聊/群聊用流式还是静态回复 |
-| `footer` | 全开 | 页脚各字段开关；`costCurrency`（CNY/USD）、`costRate`（汇率）、`quotaTtlMs`（额度缓存）、`peak`（峰谷） |
+| `footer` | 全开 | 页脚各字段开关；`costCurrency`（CNY/USD）、`costRate`（汇率）、`quotaTtlMs`（额度缓存）、`peak`（峰谷）；套餐低于 10% 时追加 ⏳ 重置倒计时 |
 | `toolUseDisplay.showFullPaths` | `false` | 详情里显示完整路径还是仅文件名 |
 | `execTitlePrompt` | `true` | 工具步骤标题规则注入与拦截 |
-| `hideBackgroundToolNotices` | `true` | 隐藏后台回合的纯文本工具提示 |
+| `hideBackgroundToolNotices` | `true` | 隐藏后台回合的纯文本/非交互卡片工具提示；不因会话里还有活动流式卡片而放行 |
 
 多账号用 `channels.feishu.accounts.<appId>` 覆盖。完整字段见 `src/core/config-schema.js`。
 
@@ -138,7 +141,7 @@ npx vitest run tests/card --maxWorkers=2
 npx vitest run tests/messaging --maxWorkers=1
 ```
 
-两个目录分开跑，合并跑会超过本机命令的内存上限。当前规模：卡片 16 个文件 164 项，消息 27 个文件。
+两个目录分开跑，合并跑会超过本机命令的内存上限。当前规模：卡片 18 个文件，消息 27 个文件。
 
 插件为 CommonJS 源码，无构建步骤。
 

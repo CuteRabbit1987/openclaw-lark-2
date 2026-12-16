@@ -93,7 +93,6 @@ function buildCard(params) {
     const multiUrl = { url: inAppUrl, pc_url: inAppUrl, android_url: inAppUrl, ios_url: inAppUrl };
     return {
         schema: '2.0',
-        config: { wide_screen_mode: false },
         header: {
             title: { tag: 'plain_text', content: '需要你授权飞书账号' },
             template: 'blue',

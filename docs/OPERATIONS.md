@@ -9,7 +9,13 @@
 
 两者是**逐文件同步**，不是软链。改仓库代码不影响运行中的插件，必须复制过去再重载。
 
-同步清单（按改动范围取用）：
+推荐用同步脚本（不删除运行目录独有文件，自动跳过 `node_modules`、`.git`、`tests`、`docs`）：
+
+```bash
+bash ~/.openclaw/workspace/scripts/lark2-switch/sync-from-repo.sh
+```
+
+也可以按改动范围手工复制：
 
 ```bash
 INST=~/.openclaw/extensions/openclaw-lark-2
@@ -51,36 +57,37 @@ systemd-run --user --collect --unit=my-reload-$(date +%s) --on-active=20 \
 
 `reload-lark2.sh` 会重试 6 次、每次间隔 30 秒。
 
-## 3. 本地补丁
-
-安装目录上的全部改动以补丁形式保存：
+改的是插件源码、不是仅配置时，也可以直接重启 Gateway（会短暂中断当前会话）：
 
 ```bash
-~/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch
+openclaw gateway restart --wait 8s
 ```
 
-重新生成（基线 `d9bab4a`，只收 `index.js`、`openclaw.plugin.json`、`src/`）：
+重启前先 `bash scripts/lark2-switch/sync-from-repo.sh` 同步代码。`plugins reload` 与 Gateway 重启二选一，目的都是让进程加载新代码。
+
+## 3. 代码同步与回退
+
+仓库是唯一源，运行目录只接收同步结果。历史补丁流程（`lark2-local-fixes.patch`）已退役，不再手工打补丁；重装/升级后直接用 `sync-from-repo.sh` 覆盖源码文件。
+
+同步前备份受影响文件：
 
 ```bash
-cd ~/.openclaw/workspace/repos/openclaw-lark-2
-python3 - <<'PY'
-import subprocess
-files=subprocess.check_output(['git','diff','--name-only','d9bab4a','HEAD'],text=True).split()
-keep=[f for f in files if f=='index.js' or f=='openclaw.plugin.json' or f.startswith('src/')]
-open('/home/ubuntu/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch','wb').write(
-    subprocess.check_output(['git','diff','d9bab4a','HEAD','--']+keep))
-PY
+B=~/.openclaw/workspace/scripts/lark2-switch/backup/$(date +%Y%m%d-%H%M%S)
+mkdir -p "$B/src/card" "$B/src/core"
+cp -p ~/.openclaw/extensions/openclaw-lark-2/src/card/builder.js "$B/src/card/"
+cp -p ~/.openclaw/extensions/openclaw-lark-2/src/core/quota.js "$B/src/core/"
 ```
 
-应用与校验：
+同步后校验：
 
 ```bash
-cd ~/.openclaw/extensions/openclaw-lark-2
-patch -p1 --dry-run -s -f < ~/.openclaw/workspace/scripts/lark2-switch/lark2-local-fixes.patch
-patch -p1 -R --dry-run -s -f < ...   # 反向预检：确认安装目录已含全部补丁
+for f in src/card/builder.js src/core/quota.js; do
+  diff -q ~/.openclaw/workspace/repos/openclaw-lark-2/$f \
+          ~/.openclaw/extensions/openclaw-lark-2/$f || echo "UNSYNCED $f"
+done
 ```
 
-重装或升级插件后，补丁要重新应用，然后重载。
+局部回退：用备份覆盖被改文件，再重载或重启 Gateway。
 
 ## 4. 回退
 
@@ -97,7 +104,7 @@ npx vitest run tests/card --maxWorkers=2
 npx vitest run tests/messaging --maxWorkers=1
 ```
 
-- 当前规模：`tests/card` 16 个文件、164 项；`tests/messaging` 27 个文件。
+- 当前规模：`tests/card` 18 个文件；`tests/messaging` 27 个文件。
 - 两个目录**分开跑**。合并跑会超过本机命令的内存上限（约 800 MiB），报 `shared host exec memory budget was exceeded`。
 - `tests/card/tool-use-config.test.ts` 依赖本机会话库，偶发初始化超时，单独重跑即可。
 - 工具步骤标题相关的三个测试文件：`tests/card/tool-use-display.test.ts`（取值顺序、转发工具识别、截断、脱敏）、`exec-title-prompt.test.ts`（会话判定、开关）、`exec-title-gate.test.ts`（拦截与放行）。
@@ -149,6 +156,20 @@ journalctl --user -u openclaw-gateway --since "5 min ago" | grep plugin-reload
 
 失效表现：页脚不再显示这一项，其它字段正常。处理：浏览器重新登录，再导出一次。文件缺失或接口 401 时插件静默跳过，不影响回复。
 
+## 6.2 页脚套餐重置倒计时
+
+规则：
+
+- 仅当 5h 或周剩余低于 10% 时显示。
+- 周剩余 ≥1%：显示 5h 重置时间；周剩余 <1%：显示周重置时间。
+- 图标固定 ⏳，时长格式 `1d2h33m`。
+
+验证方法：
+
+1. 切到 `minimax/minimax-m3`（当前 5h 为 0%、周约 64%），footer 应出现类似 `套餐剩余 5h 0% / 周 64% ⏳ 2h40m后`。
+2. 切回 `open-design/deepseek-v4.1-flash`（5h、周都高于 10%），不应出现 ⏳。
+3. 若数值正确但没有倒计时，检查 `src/core/quota.js` 是否已同步、Gateway 是否已重启。
+
 ## 7. 排错
 
 | 现象 | 原因与处理 |
@@ -158,6 +179,10 @@ journalctl --user -u openclaw-gateway --since "5 min ago" | grep plugin-reload
 | 报错 300301 | 元素 ID 重复。工具面板的 `element_id` 必须唯一且稳定 |
 | 报错 99992354 | 回复锚点不是原生 `om_` 消息 ID |
 | 工具面板不显示 | verbose 档位被解析为 off；多 agent 无默认 agent 时会走到这个分支 |
+| 长任务结束弹「请求未完成」，但正文已发出 | 空回复误判。本轮有工具活动或 `message` 工具发送时不应判失败；确认 `streaming-card-controller.js` 已同步并重启 |
+| 长任务进行中仍出现单独的 Exec/Yield 消息 | `hideBackgroundToolNotices` 旧逻辑在「有活动卡片」时放行；确认 `background-tool-notice.js` 已同步并重启 |
+| 思考阶段卡片没有铺满 | 卡片缺 `width_mode: 'fill'`；检查 `builder.js` 的预回答卡片与运行目录是否一致 |
+| 套餐有数值但没有 ⏳ 倒计时 | 剩余仍高于 10%，或该 provider 的额度接口没有返回重置时间 |
 | 点了下拉/按钮卡片没反应 | 卡片回调是同步请求响应：更新卡片必须放在响应里返回，异步更新会被随后的重绘覆盖 |
 | 下拉框在旧卡片里不更新 | 卡片是发送时的快照，配置变了要重新发 `/models` |
 | 步骤标题总是「执行命令」 | 模型没写 `title`；或这条命令刚被拦截过、处于 2 分钟放行窗口；或会话不是飞书 |

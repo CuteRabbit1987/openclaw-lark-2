@@ -43,7 +43,7 @@ const ACTION_KIND = 'ask_user';
 const CUSTOM_SUBMIT = '__custom_submit__';
 const CUSTOM_INPUT_FIELD = 'custom_answer';
 const QUESTION_TTL_MS = 15 * 60 * 1000;
-const V2_CONFIG = { wide_screen_mode: true, update_multi: true, locales: ['zh_cn', 'en_us'] };
+const V2_CONFIG = { width_mode: 'fill', update_multi: true, locales: ['zh_cn', 'en_us'] };
 // ---------------------------------------------------------------------------
 // Payload detection / extraction
 // ---------------------------------------------------------------------------

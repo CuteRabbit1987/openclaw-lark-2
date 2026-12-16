@@ -28,6 +28,8 @@
 2. **`streaming-card-controller.js`**：一轮对话的状态机。管理卡片创建、文本累积、思考内容、工具步骤刷新、终态收尾、错误与中止。失败判定见下节。
 3. **`builder.js`**：纯函数式构造卡片 JSON。工具面板、思考面板、页脚都在这里组装。
 
+所有 Card 2.0 卡片（思考、流式、终态、问答、授权等）的 `config` 统一带 `width_mode: 'fill'`，不再使用 1.x 的 `wide_screen_mode`；否则思考/预回答阶段会按默认窄卡渲染。
+
 辅助模块：
 
 | 模块 | 职责 |
@@ -116,12 +118,14 @@
 
 1. 核心调用 `onError` → 失败
 2. 本轮（`dispatchStartTime` 之后）最新一条 assistant 记录的 `stopReason=error` → 失败
-3. 正文为空且不是 `NO_REPLY` → 失败
+3. 正文为空、不是 `NO_REPLY`、本轮没有工具活动且没有通过 `message` 工具向本会话发送过内容 → 失败
 4. 用户点了停止 → 中断（另一类，不算失败）
 
 失败卡显示供应商原始报错（从会话库 `transcript_events` 读回，只认 10 分钟内），并给「重试」；中断卡给「继续 / 丢弃」。重试重发上一条用户消息，继续发「从断点接着写」。两个动作都新开一张卡，旧卡保留；丢弃在原卡位置替换成一行灰字。
 
 注意 `SILENT_REPLY_TOKEN.startsWith('')` 恒为真：判断「主动静默」前必须先确认正文非空，否则空回复会被当成用户要求的静默。
+
+长回合常以纯 `toolUse` 结束，真正答案在续跑里；这类回合已经有工具活动，不能按空回复渲染错误卡。
 
 ## 页脚数据来源
 
@@ -130,7 +134,8 @@
 | 调用次数、token、缓存、上下文、费用 | 会话库 `transcript_events.message.usage`，按本轮 `runId` 汇总 |
 | 模型、思考档位 | 模型目录 + 会话记录 `thinkingLevel` |
 | 峰谷 | `src/core/peak-pricing.js`，节假日判断引用 `china-holidays` 技能 |
-| 套餐剩余 | `src/core/quota.js`：`minimax` 调 `token_plan/remains`，`open-design` 调控制台 `billing/snapshot` |
+| 套餐剩余 | `src/core/quota.js`：`minimax` 调 `token_plan/remains`，`open-design` 调控制台 `billing/snapshot`；同时带回 5h/周窗口的重置时间 |
+| 套餐重置倒计时 | 仅当 5h 或周剩余 <10%：周剩余 ≥1% 显示 5h 重置，周剩余 <1% 显示周重置；图标 ⏳，时长压缩为 `1d2h33m` |
 
 可选指标（峰谷、套餐、费用）各自独立 try，失败只隐藏对应字段，不影响其它页脚内容。
 
@@ -158,6 +163,6 @@
 | `before_tool_call` | 记录工具开始；执行工具标题拦截；发送 message 前先发卡片 |
 | `after_tool_call` | 记录工具结束与结果 |
 | `before_prompt_build` | 飞书会话每轮追加一行 exec 标题规则 |
-| `reply_payload_sending` | 取消后台回合的纯文本工具提示 |
+| `reply_payload_sending` | 取消后台回合的纯文本/非交互卡片工具提示；即使会话有活动流式卡片也取消（这些 payload 走 routeReply，不会进入卡片工具面板） |
 
 `before_tool_call` 在 OpenClaw 里是 fail-closed 的：钩子抛错会阻断工具调用。所有钩子体都必须自带 try/catch。

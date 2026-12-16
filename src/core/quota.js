@@ -78,20 +78,27 @@ async function fetchOpenDesignQuota(params) {
         const windows = Array.isArray(payload?.designPlanWindows) ? payload.designPlanWindows : [];
         let fiveHour;
         let weekly;
+        let fiveHourResetsAt;
+        let weeklyResetsAt;
         for (const win of windows) {
             const remaining = Number(win?.remainingCredits);
             const limit = Number(win?.limitCredits);
             if (!Number.isFinite(remaining) || !Number.isFinite(limit) || limit <= 0)
                 continue;
             const percent = Math.max(0, Math.min(100, (remaining / limit) * 100));
-            if (win.kind === '5h')
+            const resetsAt = Date.parse(win?.resetsAt);
+            if (win.kind === '5h') {
                 fiveHour = percent;
-            else if (win.kind === '7d')
+                fiveHourResetsAt = Number.isFinite(resetsAt) ? resetsAt : undefined;
+            }
+            else if (win.kind === '7d') {
                 weekly = percent;
+                weeklyResetsAt = Number.isFinite(resetsAt) ? resetsAt : undefined;
+            }
         }
         const value = fiveHour === undefined && weekly === undefined
             ? undefined
-            : { fiveHour, weekly };
+            : { fiveHour, weekly, fiveHourResetsAt, weeklyResetsAt };
         cache.set(cacheKey, { at: Date.now(), value });
         return value;
     }
@@ -218,9 +225,11 @@ async function fetchMinimaxQuota(params) {
         }
         const fiveHour = percentRemaining(entry, 'current_interval_remaining_percent', 'current_interval_total_count', 'current_interval_usage_count');
         const weekly = percentRemaining(entry, 'current_weekly_remaining_percent', 'current_weekly_total_count', 'current_weekly_usage_count');
+        const fiveHourResetsAt = typeof entry.end_time === 'number' ? entry.end_time : undefined;
+        const weeklyResetsAt = typeof entry.weekly_end_time === 'number' ? entry.weekly_end_time : undefined;
         const value = fiveHour === undefined && weekly === undefined
             ? undefined
-            : { fiveHour, weekly };
+            : { fiveHour, weekly, fiveHourResetsAt, weeklyResetsAt };
         cache.set(cacheKey, { at: Date.now(), value });
         return value;
     }

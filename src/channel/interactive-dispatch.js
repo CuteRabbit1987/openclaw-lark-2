@@ -51,6 +51,7 @@ function formSubmitActionName(ev) {
 function buildMarkdownCard(text) {
     return {
         schema: '2.0',
+        config: { width_mode: 'fill' },
         body: {
             elements: [
                 {

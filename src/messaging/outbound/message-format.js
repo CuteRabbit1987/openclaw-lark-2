@@ -115,7 +115,7 @@ async function shouldSendAsCard(params) {
 function buildTextCard(text) {
     return {
         schema: '2.0',
-        config: { wide_screen_mode: true },
+        config: { width_mode: 'fill' },
         body: { elements: [{ tag: 'markdown', content: text }] },
     };
 }
