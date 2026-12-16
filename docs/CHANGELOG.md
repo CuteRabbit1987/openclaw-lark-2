@@ -38,6 +38,12 @@
 open-design/deepseek-v4.1-flash · 思考 medium · 套餐剩余 5h 5% / 周 50% ⏳ 2h40m后
 ```
 
+### 斜杠命令面板
+
+| 提交 | 内容 |
+|---|---|
+| 本次提交 | `/` 命令面板按字母排序。飞书无 order 字段，面板跟随创建时间倒序，因此按 Z→A 重建管理的命令；已有序时跳过，未知命令不删。新增 `slashCommands.sort`（`alphabetical` 默认 / `created`） |
+
 ### 文档与测试
 
 - 同步更新 README、ARCHITECTURE、OPERATIONS，补充卡片宽度、错误卡判定、后台提示和额度倒计时说明。

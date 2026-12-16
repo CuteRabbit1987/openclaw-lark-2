@@ -18,6 +18,11 @@
  *   - missing ones are created;
  *   - unknown commands (registered by another tool) are never deleted.
  *
+ * Feishu has no order field: the panel follows the create_time order of
+ * `app_slash_commands` (newest first). To make the panel alphabetical, the
+ * managed commands are deleted and recreated in reverse alphabetical order,
+ * one per second so each gets a distinct create_time.
+ *
  * Registration is best-effort: a failure (missing scope, unreleased app version,
  * network) is logged and never blocks message handling.
  */
@@ -84,7 +89,12 @@ function resolveSlashCommandEntries(only) {
     const allow = Array.isArray(only) && only.length > 0 ? new Set(only) : undefined;
     return Object.entries(exports.COMMAND_CATALOG)
         .filter(([name]) => (allow ? allow.has(name) : true))
+        .sort(([a], [b]) => a.localeCompare(b, 'en'))
         .map(([command, zh]) => ({ command, description: describe(zh) }));
+}
+/** Feishu adds newest first; create Z→A so the panel reads A→Z. */
+function slashCommandCreateOrder(entries) {
+    return [...entries].sort((a, b) => b.command.localeCompare(a.command, 'en'));
 }
 /** Read the current switch value; default on. */
 function isSlashCommandsEnabled(cfg) {
@@ -97,8 +107,8 @@ function isSlashCommandsEnabled(cfg) {
  * @returns {Promise<{ created: string[], updated: string[], skipped: string[], failed: string[] }>}
  */
 async function syncSlashCommands(params) {
-    const { client, cfg } = params;
-    const out = { created: [], updated: [], skipped: [], failed: [] };
+    const { client, cfg, delayMs = 1100 } = params;
+    const out = { created: [], updated: [], skipped: [], failed: [], reordered: false };
     if (!isSlashCommandsEnabled(cfg))
         return out;
     if (!client || typeof client.request !== 'function')
@@ -125,6 +135,63 @@ async function syncSlashCommands(params) {
     }
 
     const byName = new Map(existing.map((it) => [String(it?.command ?? ''), it]));
+    const sortMode = cfg?.channels?.feishu?.slashCommands?.sort ?? 'alphabetical';
+    if (sortMode === 'alphabetical') {
+        const wantedNames = new Set(wanted.map((entry) => entry.command));
+        const existingManaged = existing
+            .map((it) => String(it?.command ?? ''))
+            .filter((name) => wantedNames.has(name));
+        const alreadyAlphabetical = existingManaged.length === wanted.length
+            && existingManaged.every((name, index) => name === wanted[index].command);
+        if (!alreadyAlphabetical && existingManaged.length > 0) {
+            const removed = [];
+            let failedDelete;
+            for (const name of existingManaged) {
+                const item = byName.get(name);
+                try {
+                    const res = await client.request({
+                        method: 'DELETE',
+                        url: `${API_PATH}/${item.command_id}`,
+                    });
+                    if (res?.code === 0)
+                        removed.push(name);
+                    else {
+                        failedDelete = name;
+                        log.warn('delete slash command failed', { command: name, code: res?.code, msg: res?.msg });
+                        break;
+                    }
+                }
+                catch (err) {
+                    failedDelete = name;
+                    log.warn('delete slash command threw', { command: name, error: String(err) });
+                    break;
+                }
+            }
+            if (!failedDelete) {
+                const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+                for (const entry of slashCommandCreateOrder(wanted)) {
+                    try {
+                        const res = await client.request({ method: 'POST', url: API_PATH, data: entry });
+                        if (res?.code === 0)
+                            out.created.push(entry.command);
+                        else {
+                            out.failed.push(entry.command);
+                            log.warn('recreate slash command failed', { command: entry.command, code: res?.code, msg: res?.msg });
+                        }
+                    }
+                    catch (err) {
+                        out.failed.push(entry.command);
+                        log.warn('recreate slash command threw', { command: entry.command, error: String(err) });
+                    }
+                    await sleep(delayMs);
+                }
+                out.reordered = true;
+                log.info('slash commands reordered alphabetically', { removed: removed.length, created: out.created.length });
+                return out;
+            }
+            log.warn('slash command reorder skipped; falling back to normal sync', { failedDelete });
+        }
+    }
     for (const entry of wanted) {
         const current = byName.get(entry.command);
         try {

@@ -61,6 +61,8 @@
 
 在飞书单聊输入 `/`，会弹出全部命令及中文说明，点选即发送。命令在机器人启动时自动同步，配置改了下次启动即更新。
 
+面板按英文字母顺序排列：飞书没有排序字段，插件会按创建时间倒序展示，因此首次同步时按 Z→A 重建命令，最终面板从上到下为 A→Z。配置 `channels.feishu.slashCommands.sort` 可改回 `created`。
+
 ### 模型选择器
 
 `/models` 的提供商和模型改成一个下拉框，两级在同一张卡片里完成：选提供商后卡片原地刷新，供应商下拉锁定，下方出现模型下拉；选模型后两个下拉都锁定并显示切换结果。
@@ -118,6 +120,7 @@ openclaw plugins reload openclaw-lark-2 --accept-capabilities --wait
 | `toolUseDisplay.showFullPaths` | `false` | 详情里显示完整路径还是仅文件名 |
 | `execTitlePrompt` | `true` | 工具步骤标题规则注入与拦截 |
 | `hideBackgroundToolNotices` | `true` | 隐藏后台回合的纯文本/非交互卡片工具提示；不因会话里还有活动流式卡片而放行 |
+| `slashCommands.sort` | `alphabetical` | `/` 面板按字母排序；`created` 保持创建顺序 |
 
 多账号用 `channels.feishu.accounts.<appId>` 覆盖。完整字段见 `src/core/config-schema.js`。
 

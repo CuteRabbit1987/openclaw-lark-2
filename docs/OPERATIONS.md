@@ -183,6 +183,7 @@ journalctl --user -u openclaw-gateway --since "5 min ago" | grep plugin-reload
 | 长任务进行中仍出现单独的 Exec/Yield 消息 | `hideBackgroundToolNotices` 旧逻辑在「有活动卡片」时放行；确认 `background-tool-notice.js` 已同步并重启 |
 | 思考阶段卡片没有铺满 | 卡片缺 `width_mode: 'fill'`；检查 `builder.js` 的预回答卡片与运行目录是否一致 |
 | 套餐有数值但没有 ⏳ 倒计时 | 剩余仍高于 10%，或该 provider 的额度接口没有返回重置时间 |
+| `/` 面板顺序仍乱 | 检查 `slashCommands.sort` 是否为 `alphabetical`；首次重排会删除并重建本插件命令，需等待约 30 秒；看日志 `slash commands reordered alphabetically` |
 | 点了下拉/按钮卡片没反应 | 卡片回调是同步请求响应：更新卡片必须放在响应里返回，异步更新会被随后的重绘覆盖 |
 | 下拉框在旧卡片里不更新 | 卡片是发送时的快照，配置变了要重新发 `/models` |
 | 步骤标题总是「执行命令」 | 模型没写 `title`；或这条命令刚被拦截过、处于 2 分钟放行窗口；或会话不是飞书 |

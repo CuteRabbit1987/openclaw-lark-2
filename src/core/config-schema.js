@@ -269,6 +269,16 @@ exports.FeishuAccountConfigSchema = zod_1.z.object({
     // fill the exec `title` argument (shown as the card's step headline).
     // Default true; set false to stop the hint.
     execTitlePrompt: zod_1.z.boolean().optional(),
+    // Feishu `/` command panel sync. `sort: 'alphabetical'` (default) rebuilds
+    // managed commands in alphabetical order; `'created'` keeps Feishu's
+    // creation order.
+    slashCommands: zod_1.z
+        .object({
+        enabled: zod_1.z.boolean().optional(),
+        only: zod_1.z.array(zod_1.z.string()).optional(),
+        sort: zod_1.z.enum(['alphabetical', 'created']).optional(),
+    })
+        .optional(),
     toolUseDisplay: zod_1.z
         .object({
         showFullPaths: zod_1.z.boolean().optional(),

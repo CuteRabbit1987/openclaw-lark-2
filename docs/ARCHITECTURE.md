@@ -110,7 +110,9 @@
 - 同步失败（缺权限、版本未发布、网络）只记日志，绝不阻塞收发消息。
 - 命令名即触发文本：用户点选后客户端发送 `/<name>`，走现有命令管线，无需额外处理。
 
-开关：`channels.feishu.slashCommands.enabled`（默认开）、`.only`（白名单）。
+开关：`channels.feishu.slashCommands.enabled`（默认开）、`.only`（白名单）、`.sort`（默认 `alphabetical`，设 `created` 保持创建顺序）。
+
+排序实现：飞书没有 order 字段，面板顺序等于 `GET app_slash_commands` 的创建时间倒序。需要字母序时，删除本插件管理的命令，再按 Z→A 逐个重建（间隔 1.1 秒，确保 create_time 落在不同秒）；已符合顺序时跳过，不会每次启动都重建。未知命令（其它工具注册的）不删除。
 
 ## 失败卡与中断卡
 
