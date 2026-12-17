@@ -327,6 +327,22 @@ function buildFooterBar(params) {
     for (let m = 0; m < fp.modelZh.length; m += 1) {
         let zh = fp.modelZh[m];
         let en = fp.modelEn[m];
+        if (metrics?.quota?.kiro && /^(套餐剩余|Quota left)/.test(zh)) {
+            const kq = metrics.quota.kiro;
+            const parts = [];
+            if (typeof kq.credits === 'number')
+                parts.push(`Credits ${kq.credits}`);
+            if (typeof kq.bonus === 'number')
+                parts.push(`Bonus ${kq.bonus}`);
+            if (typeof kq.trial === 'number')
+                parts.push(`Trial ${kq.trial}`);
+            const totalLeft = (kq.credits || 0) + (kq.bonus || 0) + (kq.trial || 0);
+            const low = totalLeft < 10;
+            const icon = low ? '🪫' : '🔋';
+            const text = parts.join(' / ');
+            rows[2].push(footerPill(`${icon} ${text}`, `${icon} ${text}`));
+            continue;
+        }
         if (/^(套餐剩余|Quota left)/.test(zh)) {
             zh = zh.replace(/^套餐/, '');
             en = en.replace(/^Quota /, '');
@@ -514,9 +530,25 @@ function formatFooterRuntimeSegments(params) {
             modelEn.push('Thinking false');
         }
     }
+    // Kiro (through magpie): three credit pools, shown as whole remaining credits.
+    const kiroQuota = footer?.quota && metrics?.quota?.kiro ? metrics.quota.kiro : undefined;
+    if (kiroQuota) {
+        const parts = [];
+        if (typeof kiroQuota.credits === 'number')
+            parts.push(`Credits ${kiroQuota.credits}`);
+        if (typeof kiroQuota.bonus === 'number')
+            parts.push(`Bonus ${kiroQuota.bonus}`);
+        if (typeof kiroQuota.trial === 'number')
+            parts.push(`Trial ${kiroQuota.trial}`);
+        if (parts.length > 0) {
+            const text = parts.join(' / ');
+            modelZh.push(`套餐剩余 ${text}`);
+            modelEn.push(`Quota left ${text}`);
+        }
+    }
     // Plan quota: percentages still available in each window. When a window
     // is nearly used up, show when it resets so the number is actionable.
-    if (footer?.quota && metrics?.quota) {
+    if (footer?.quota && metrics?.quota && !kiroQuota) {
         const five = typeof metrics.quota.fiveHour === 'number' ? Math.round(metrics.quota.fiveHour) : undefined;
         const week = typeof metrics.quota.weekly === 'number' ? Math.round(metrics.quota.weekly) : undefined;
         const parts = [];

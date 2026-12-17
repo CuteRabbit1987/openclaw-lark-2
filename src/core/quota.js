@@ -12,6 +12,8 @@ exports.isMinimaxProvider = isMinimaxProvider;
 exports.fetchMinimaxQuota = fetchMinimaxQuota;
 exports.isOpenDesignProvider = isOpenDesignProvider;
 exports.fetchOpenDesignQuota = fetchOpenDesignQuota;
+exports.isMagpieKiroModel = isMagpieKiroModel;
+exports.fetchMagpieKiroQuota = fetchMagpieKiroQuota;
 const node_os_1 = require("node:os");
 const node_path_1 = require("node:path");
 /** Provider ids that share the same MiniMax quota surface. */
@@ -31,6 +33,86 @@ function isMinimaxProvider(provider) {
 }
 function isOpenDesignProvider(provider) {
     return typeof provider === 'string' && OPEN_DESIGN_PROVIDER_IDS.includes(provider.trim().toLowerCase());
+}
+/** Magpie's kiro models all sit under the `kiro/` prefix (e.g. kiro/claude-opus-5.5). */
+function isMagpieKiroModel(provider, model) {
+    if (typeof provider !== 'string' || provider.trim().toLowerCase() !== 'magpie')
+        return false;
+    return typeof model === 'string' && model.trim().toLowerCase().startsWith('kiro/');
+}
+/**
+ * Fetch Kiro's remaining credits through magpie's quota endpoint.
+ *
+ * Kiro reports three pools (plan credits, re:Invent bonus, trial). Their
+ * percentages are rounded to whole credits for the footer. Cached for `ttlMs`;
+ * anything unexpected returns `undefined` and the segment is omitted.
+ */
+async function fetchMagpieKiroQuota(params) {
+    const ttlMs = typeof params?.ttlMs === 'number' && params.ttlMs > 0 ? params.ttlMs : 60000;
+    const cacheKey = 'magpie:kiro';
+    const hit = cache.get(cacheKey);
+    if (hit && Date.now() - hit.at < ttlMs)
+        return hit.value;
+    const providerCfg = params?.cfg?.models?.providers?.magpie;
+    if (!providerCfg)
+        return undefined;
+    const key = resolveProviderKey(providerCfg.apiKey);
+    if (!key)
+        return undefined;
+    const url = `${resolveOrigin(providerCfg.baseUrl)}/v1/magpie/quotas`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: { accept: 'application/json', authorization: `Bearer ${key}` },
+            signal: controller.signal,
+        });
+        if (!res.ok) {
+            cache.set(cacheKey, { at: Date.now(), value: undefined });
+            return undefined;
+        }
+        const payload = await res.json();
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        const kiro = rows.find((r) => r && r.provider === 'kiro');
+        if (!kiro)
+            return undefined;
+        const windows = Array.isArray(kiro.windows) ? kiro.windows : [];
+        const remainingOf = (win) => {
+            if (!win)
+                return undefined;
+            if (typeof win.runsOut === 'number' && Number.isFinite(win.runsOut))
+                return win.runsOut;
+            const pct = Number(win.remaining);
+            const limit = Number(win.limit);
+            if (Number.isFinite(pct) && Number.isFinite(limit) && limit > 0)
+                return (pct / 100) * limit;
+            return undefined;
+        };
+        const creditsWin = windows.find((w) => /^credits$/i.test(String(w?.name ?? '').trim()));
+        const bonusWin = windows.find((w) => /bonus/i.test(String(w?.name ?? '')));
+        const trialWin = windows.find((w) => /trial/i.test(String(w?.name ?? '')));
+        const credits = remainingOf(creditsWin);
+        const bonus = remainingOf(bonusWin);
+        const trial = remainingOf(trialWin);
+        if (credits === undefined && bonus === undefined && trial === undefined)
+            return undefined;
+        const value = {
+            kiro: {
+                credits: credits !== undefined ? Math.round(credits) : undefined,
+                bonus: bonus !== undefined ? Math.round(bonus) : undefined,
+                trial: trial !== undefined ? Math.round(trial) : undefined,
+            },
+        };
+        cache.set(cacheKey, { at: Date.now(), value });
+        return value;
+    }
+    catch {
+        return undefined;
+    }
+    finally {
+        clearTimeout(timer);
+    }
 }
 /**
  * Fetch OpenDesign's plan quota, cached for `ttlMs`.
