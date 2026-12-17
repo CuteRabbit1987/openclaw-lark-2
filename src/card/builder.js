@@ -337,7 +337,7 @@ function buildFooterBar(params) {
             if (typeof kq.trial === 'number')
                 parts.push(`Trial ${kq.trial}`);
             const totalLeft = (kq.credits || 0) + (kq.bonus || 0) + (kq.trial || 0);
-            const low = totalLeft < 10;
+            const low = totalLeft < 100;
             const icon = low ? '🪫' : '🔋';
             const text = parts.join(' / ');
             rows[2].push(footerPill(`${icon} ${text}`, `${icon} ${text}`));
