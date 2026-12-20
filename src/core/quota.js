@@ -14,6 +14,8 @@ exports.isOpenDesignProvider = isOpenDesignProvider;
 exports.fetchOpenDesignQuota = fetchOpenDesignQuota;
 exports.isMagpieKiroModel = isMagpieKiroModel;
 exports.fetchMagpieKiroQuota = fetchMagpieKiroQuota;
+exports.isMagpieCodexModel = isMagpieCodexModel;
+exports.fetchMagpieCodexQuota = fetchMagpieCodexQuota;
 const node_os_1 = require("node:os");
 const node_path_1 = require("node:path");
 /** Provider ids that share the same MiniMax quota surface. */
@@ -39,6 +41,12 @@ function isMagpieKiroModel(provider, model) {
     if (typeof provider !== 'string' || provider.trim().toLowerCase() !== 'magpie')
         return false;
     return typeof model === 'string' && model.trim().toLowerCase().startsWith('kiro/');
+}
+/** Magpie's ChatGPT subscription models use the `codex/` model prefix. */
+function isMagpieCodexModel(provider, model) {
+    if (typeof provider !== 'string' || provider.trim().toLowerCase() !== 'magpie')
+        return false;
+    return typeof model === 'string' && model.trim().toLowerCase().startsWith('codex/');
 }
 /**
  * Fetch Kiro's remaining credits through magpie's quota endpoint.
@@ -104,6 +112,64 @@ async function fetchMagpieKiroQuota(params) {
                 trial: trial !== undefined ? Math.round(trial) : undefined,
             },
         };
+        cache.set(cacheKey, { at: Date.now(), value });
+        return value;
+    }
+    catch {
+        return undefined;
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+/**
+ * Fetch the ChatGPT subscription's 5-hour and 7-day remaining percentages
+ * through magpie's quota endpoint; output is normalized to OpenDesign's shape.
+ */
+async function fetchMagpieCodexQuota(params) {
+    const ttlMs = typeof params?.ttlMs === 'number' && params.ttlMs > 0 ? params.ttlMs : 60000;
+    const providerCfg = params?.cfg?.models?.providers?.magpie;
+    if (!providerCfg)
+        return undefined;
+    const key = resolveProviderKey(providerCfg.apiKey);
+    if (!key)
+        return undefined;
+    const cacheKey = `magpie:codex:${key.slice(-8)}`;
+    const hit = cache.get(cacheKey);
+    if (hit && Date.now() - hit.at < ttlMs)
+        return hit.value;
+    const url = `${resolveOrigin(providerCfg.baseUrl)}/v1/magpie/quotas`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: { accept: 'application/json', authorization: `Bearer ${key}` },
+            signal: controller.signal,
+        });
+        if (!res.ok) {
+            cache.set(cacheKey, { at: Date.now(), value: undefined });
+            return undefined;
+        }
+        const payload = await res.json();
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        const codex = rows.find((r) => r && String(r.provider).toLowerCase() === 'codex');
+        const windows = Array.isArray(codex?.windows) ? codex.windows : [];
+        const fiveWin = windows.find((w) => /^5 hours?$/i.test(String(w?.name ?? '').trim()));
+        const weekWin = windows.find((w) => /^(7 days?|1 week)$/i.test(String(w?.name ?? '').trim()));
+        const percentage = (win) => {
+            const value = Number(win?.remaining);
+            return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : undefined;
+        };
+        const resetAt = (win) => {
+            const value = Date.parse(String(win?.resetsAt ?? ''));
+            return Number.isFinite(value) ? value : undefined;
+        };
+        const fiveHour = percentage(fiveWin);
+        const weekly = percentage(weekWin);
+        const value = fiveHour === undefined && weekly === undefined
+            ? undefined
+            : { fiveHour, weekly, fiveHourResetsAt: resetAt(fiveWin), weeklyResetsAt: resetAt(weekWin) };
         cache.set(cacheKey, { at: Date.now(), value });
         return value;
     }

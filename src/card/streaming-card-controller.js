@@ -346,7 +346,9 @@ class StreamingCardController {
                         ? () => (0, quota_1.fetchOpenDesignQuota)({ ttlMs: this.deps.resolvedFooter.quotaTtlMs })
                         : (0, quota_1.isMagpieKiroModel)(quotaProvider, msg.model)
                             ? () => (0, quota_1.fetchMagpieKiroQuota)({ cfg: this.deps.cfg, ttlMs: this.deps.resolvedFooter.quotaTtlMs })
-                            : undefined;
+                            : (0, quota_1.isMagpieCodexModel)(quotaProvider, msg.model)
+                                ? () => (0, quota_1.fetchMagpieCodexQuota)({ cfg: this.deps.cfg, ttlMs: this.deps.resolvedFooter.quotaTtlMs })
+                                : undefined;
                 if (this.deps.resolvedFooter?.quota && quotaLookup) {
                     metrics.quota = await quotaLookup();
                 }

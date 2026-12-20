@@ -134,6 +134,8 @@ export interface FooterSessionMetrics {
     quota?: {
         fiveHour?: number;
         weekly?: number;
+        fiveHourResetsAt?: number;
+        weeklyResetsAt?: number;
     };
 }
 export interface StreamingCardDeps {
