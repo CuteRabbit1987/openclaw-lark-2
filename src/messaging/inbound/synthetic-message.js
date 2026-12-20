@@ -29,10 +29,18 @@ async function dispatchSyntheticTextMessage(params) {
             thread_id: threadId,
         },
     };
+    // Approval clicks must not wait behind the turn that is blocked waiting for
+    // the approval itself. The normal lane is occupied by that turn until the
+    // 300s per-chat cap evicts it, so route `/approve` through the commands lane
+    // (same lane the inbound pipeline uses for system commands).
+    const lane = /^\/approve(?:\s|$)/i.test(typeof text === 'string' ? text.trim() : '')
+        ? 'commands'
+        : 'normal';
     const { status, promise } = (0, chat_queue_1.enqueueFeishuChatTask)({
         accountId,
         chatId,
         threadId,
+        lane,
         task: async () => {
             await (0, lark_ticket_1.withTicket)({
                 messageId: syntheticMessageId,
